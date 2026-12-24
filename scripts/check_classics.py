@@ -60,7 +60,9 @@ def standard(path, _):
 
 which, every = sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 1
 works = [line.split('\t') for line in open('ViewerDUO/Resources/openings_%s.tsv' % which, encoding='utf-8').read().split('\n') if line]
-works = works[int(time.time() // 86400) % every::every]
+today = int(time.time() // 86400) % every
+# Addresses with several names in one place are the ones that go wrong most easily.
+works = [w for i, w in enumerate(works) if i % every == today or which == 'en' and '_' in w[1]]
 wrong = 0
 for w in works:
     trouble = (aozora if which == 'ja' else standard)(w[1], w[8])

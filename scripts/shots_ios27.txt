@@ -1,0 +1,8 @@
+# name [launch arguments]
+ios27_library -screenshot library
+ios27_classics -screenshot classics
+ios27_spines -screenshot spines_out
+ios27_reader -screenshot reader
+ios27_look -screenshot look
+ios27_settings -screenshot settings
+ios27_journal -screenshot journal

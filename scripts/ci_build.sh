@@ -3,7 +3,7 @@
 set -o pipefail
 STATUS=0
 xcodebuild build -project ViewerDUO.xcodeproj -scheme ViewerDUO -configuration Debug \
-  -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
+  -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS="$(uname -m)" \
   -continueBuildingAfterErrors=YES CODE_SIGNING_ALLOWED=NO "$@" > build.log 2>&1 || STATUS=$?
 grep -E "(error|warning): " build.log | grep -v "/SourcePackages/" | sort -u | head -160 || true
 if [ "$STATUS" != 0 ]; then tail -30 build.log; fi

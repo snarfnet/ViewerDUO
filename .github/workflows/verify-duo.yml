@@ -15,21 +15,32 @@ concurrency:
 
 jobs:
   # Every job builds for itself: waiting for a machine takes longer than compiling, so none waits for another job.
+  # Machines with Xcode 27 are scarce. Intel ones with Xcode 26 take most of the pictures, without the iPhone Duo hinge code.
   verify:
     name: verify (${{ matrix.name }})
-    runs-on: xcode-27
-    timeout-minutes: 35
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         include:
           - name: iphone
-            kinds: iphone
+            machine: macos-26-intel
+            xcode: Xcode_26.6
+            shots: iphone:iphone
+            flags: SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG
+          - name: ipad
+            machine: macos-26-intel
+            xcode: Xcode_26.6
+            shots: ipad:ipad
+            flags: SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG
           - name: duo
-            kinds: duo ipad
+            machine: xcode-27
+            xcode: Xcode_27.1
+            shots: duo:duo iphone:ios27
     steps:
       - uses: actions/checkout@v4
-      - run: sudo xcode-select -s /Applications/Xcode_27.1.app
+      - run: sudo xcode-select -s /Applications/${{ matrix.xcode }}.app
       - name: Tests
         run: scripts/run_tests.sh
       # A failing test should not hide compile errors: go on building, the job is red either way.
@@ -38,13 +49,14 @@ jobs:
       - name: Build
         id: build
         if: ${{ !cancelled() }}
-        run: scripts/ci_build.sh
+        run: scripts/ci_build.sh ${{ matrix.flags }}
       - name: Screenshots
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        # Pairs of device and list.
         run: |
           STATUS=0
-          for KIND in ${{ matrix.kinds }}; do
-            scripts/ci_shots.sh $KIND build/Build/Products/Debug-iphonesimulator/ViewerDUO.app scripts/shots_$KIND.txt || STATUS=1
+          for PAIR in ${{ matrix.shots }}; do
+            scripts/ci_shots.sh ${PAIR%%:*} build/Build/Products/Debug-iphonesimulator/ViewerDUO.app scripts/shots_${PAIR##*:}.txt || STATUS=1
           done
           exit $STATUS
       - uses: actions/upload-artifact@v4

@@ -53,6 +53,8 @@ duo_display() {
   if [ "$(stat -f %z "$file")" -lt 150000 ]; then rm "$file"; else preview "$file" "${KIND}_$1_$3"; fi
 }
 
+# Intel machines take longer to bring a screen up.
+if [ "$(uname -m)" = arm64 ]; then PAUSE=7; else PAUSE=11; fi
 FIRST=1
 MISSING=0
 while read -r SHOT ARGS <&3; do
@@ -71,7 +73,7 @@ while read -r SHOT ARGS <&3; do
   case " $ARGS " in *" -AppleLanguages "*) ;; *) set -- -AppleLanguages "(ja)" -AppleLocale ja_JP "$@" ;; esac
   xcrun simctl terminate "$DEVICE" $BUNDLE >/dev/null 2>&1 || true
   xcrun simctl launch "$DEVICE" $BUNDLE "$@" || true
-  if [ $FIRST = 1 ]; then sleep 14; FIRST=0; else sleep "${SHOT_WAIT:-7}"; fi
+  if [ $FIRST = 1 ]; then sleep 20; FIRST=0; else sleep "$PAUSE"; fi
   # A crash on launch leaves the Home screen behind; say so instead of passing with a wrong picture.
   # (Not piped into grep -q: that hangs up early, and pipefail would take the broken pipe for a missing app.)
   RUNNING=$(xcrun simctl spawn "$DEVICE" launchctl list 2>/dev/null)
