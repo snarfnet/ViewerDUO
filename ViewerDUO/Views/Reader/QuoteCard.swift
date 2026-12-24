@@ -246,6 +246,7 @@ struct QuoteCardSheet: View {
                 Spacer(minLength: 0)
             }
             .padding(.top, 14)
+            .onDesk(desk)
             .navigationTitle(L10n.t("一節カード", "Quote card"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button(L10n.done) { dismiss() } } }

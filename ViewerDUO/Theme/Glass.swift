@@ -25,6 +25,31 @@ extension View {
     }
 }
 
+extension View {
+    /// Lists and forms lie on the desk too, not on grey.
+    func onDesk(_ desk: DeskStyle) -> some View {
+        frame(maxWidth: .infinity, maxHeight: .infinity)
+            .scrollContentBackground(.hidden)
+            .background { QuietDesk(desk: desk) }
+    }
+}
+
+/// The desk where words are read off it: the same material with less contrast.
+struct QuietDesk: View {
+    let desk: DeskStyle
+
+    var body: some View {
+        DeskBackground(desk: desk)
+            .overlay { (desk.isDark ? desk.shadow.opacity(0.56) : Color.white.opacity(0.52)).ignoresSafeArea() }
+            .accessibilityHidden(true)
+    }
+}
+
+extension DeskStyle {
+    /// Rows of a form on the desk.
+    var row: Color { isDark ? Color.white.opacity(0.085) : Color.white.opacity(0.62) }
+}
+
 /// A round icon button for bars and panels.
 struct GlyphButton: View {
     let desk: DeskStyle

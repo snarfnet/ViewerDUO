@@ -147,7 +147,7 @@ struct LookPanel: View {
 
     private func slider(_ symbol: String, _ label: String, _ value: Binding<Double>, _ range: ClosedRange<Double>) -> some View {
         HStack(spacing: 8) {
-            Image(systemName: symbol).font(.system(size: 14)).foregroundStyle(.secondary).frame(width: 20)
+            Image(systemName: symbol).font(.system(size: 14)).foregroundStyle(.secondary).frame(width: 20).accessibilityHidden(true)
             // Every step lays the whole book out again, so only the final value counts.
             DeferredSlider(value: value, range: range, step: 0.05).accessibilityLabel(label)
         }
@@ -180,7 +180,7 @@ struct LookPanel: View {
     private func option(_ symbol: String, _ title: String, _ value: Binding<Bool>) -> some View {
         Toggle(isOn: value) {
             HStack(spacing: 10) {
-                Image(systemName: symbol).font(.system(size: 14)).foregroundStyle(.secondary).frame(width: 20)
+                Image(systemName: symbol).font(.system(size: 14)).foregroundStyle(.secondary).frame(width: 20).accessibilityHidden(true)
                 Text(title).font(DuoFont.body(14))
             }
         }

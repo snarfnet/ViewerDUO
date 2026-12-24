@@ -122,7 +122,7 @@ struct FinishedCard: View {
                     ForEach(facts, id: \.1) { f in
                         VStack(spacing: 2) {
                             Text(f.0).font(.system(size: 18, weight: .semibold, design: .rounded)).monospacedDigit().foregroundStyle(desk.ink)
-                            Text(f.1).font(DuoFont.caption(11)).foregroundStyle(desk.ink.opacity(0.62))
+                            Text(f.1).font(DuoFont.caption(11)).foregroundStyle(desk.ink.opacity(0.76))
                         }
                     }
                 }

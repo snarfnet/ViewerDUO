@@ -77,7 +77,7 @@ struct JournalView: View {
                 GoalRing(seconds: seconds, goal: settings.dailyGoal, desk: desk, line: 11) {
                     VStack(spacing: -2) {
                         Text("\(minutes)").font(.system(size: 40, weight: .semibold, design: .rounded)).foregroundStyle(desk.ink).minimumScaleFactor(0.5).lineLimit(1)
-                        Text(L10n.t("分", "min")).font(DuoFont.caption(12)).foregroundStyle(desk.ink.opacity(0.66))
+                        Text(L10n.t("分", "min")).font(DuoFont.caption(12)).foregroundStyle(desk.ink.opacity(0.76))
                     }
                     .padding(.horizontal, 14)
                 }
@@ -131,7 +131,7 @@ struct JournalView: View {
             Grid(horizontalSpacing: 5, verticalSpacing: 7) {
                 GridRow {
                     ForEach(0..<7, id: \.self) { i in
-                        Text(weekdays[i]).font(DuoFont.caption(10)).foregroundStyle(desk.ink.opacity(0.58)).frame(maxWidth: .infinity)
+                        Text(weekdays[i]).font(DuoFont.caption(10)).foregroundStyle(desk.ink.opacity(0.72)).frame(maxWidth: .infinity)
                     }
                 }
                 ForEach(grid.indices, id: \.self) { w in
@@ -243,7 +243,7 @@ struct JournalView: View {
                         Image(systemName: t.0).font(.system(size: 18, weight: .medium)).foregroundStyle(desk.accent).frame(width: 24)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(t.1).font(.system(size: 19, weight: .semibold, design: .rounded)).foregroundStyle(desk.ink).lineLimit(1).minimumScaleFactor(0.6)
-                            Text(t.2).font(DuoFont.caption(11)).foregroundStyle(desk.ink.opacity(0.66)).lineLimit(1)
+                            Text(t.2).font(DuoFont.caption(11)).foregroundStyle(desk.ink.opacity(0.76)).lineLimit(1)
                         }
                     }
                 }
@@ -276,7 +276,7 @@ struct JournalView: View {
                         RoundedRectangle(cornerRadius: 2).fill(p.mark.ink.color).frame(width: 4)
                         VStack(alignment: .leading, spacing: 8) {
                             Text(p.mark.quote).font(DuoFont.passage(16)).lineSpacing(6).foregroundStyle(desk.ink).multilineTextAlignment(.leading)
-                            Text("— \(p.book.title)").font(DuoFont.caption(12)).foregroundStyle(desk.ink.opacity(0.68)).lineLimit(1)
+                            Text("— \(p.book.title)").font(DuoFont.caption(12)).foregroundStyle(desk.ink.opacity(0.76)).lineLimit(1)
                         }
                         Spacer(minLength: 0)
                     }
@@ -318,7 +318,7 @@ struct JournalView: View {
                                             .shadow(color: .black.opacity(0.35), radius: 4, x: 2, y: 2)
                                     }
                                     Text(book.finishedAt.map { $0.formatted(.dateTime.month(.abbreviated).day().locale(L10n.locale)) } ?? " ")
-                                        .font(DuoFont.caption(10)).foregroundStyle(desk.ink.opacity(0.66))
+                                        .font(DuoFont.caption(10)).foregroundStyle(desk.ink.opacity(0.76))
                                 }
                             }
                             .buttonStyle(PressableStyle(scale: 0.96))

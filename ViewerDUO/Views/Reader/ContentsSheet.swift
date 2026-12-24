@@ -46,6 +46,7 @@ struct ContentsSheet: View {
                 case .marks: markList(desk)
                 }
             }
+            .onDesk(desk)
             .navigationTitle(liveBook.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -95,6 +96,7 @@ struct ContentsSheet: View {
                             .foregroundStyle(ch.id == active ? desk.accent : Color.primary)
                         }
                         .id(ch.id)
+                        .listRowBackground(Color.clear)
                     }
                 }
                 .listStyle(.plain)
@@ -155,6 +157,7 @@ struct ContentsSheet: View {
                             .buttonStyle(.borderless)
                             .accessibilityLabel(L10n.t("しおりのメモを編集", "Edit bookmark note"))
                     }
+                    .listRowBackground(Color.clear)
                 }
                 .onDelete { idx in
                     // Take the ids first: liveBook shrinks after each removal, so later indices would point
@@ -200,6 +203,7 @@ struct ContentsSheet: View {
                             Button { UIPasteboard.general.string = m.quote } label: { Label(L10n.t("コピー", "Copy"), systemImage: "doc.on.doc") }
                             Button(role: .destructive) { library.removeHighlight(book, id: m.id) } label: { Label(L10n.delete, systemImage: "trash") }
                         }
+                        .listRowBackground(Color.clear)
                 }
                 .onDelete { idx in
                     let ids = idx.compactMap { $0 < marks.count ? marks[$0].id : nil }
@@ -231,7 +235,11 @@ struct MarkRow: View {
             VStack(alignment: .leading, spacing: 5) {
                 Text(mark.quote).font(DuoFont.passage(14)).lineSpacing(3).lineLimit(4).foregroundStyle(Color.primary)
                 if let note = mark.note, !note.isEmpty {
-                    Label(note, systemImage: "pencil").font(.caption).foregroundStyle(.secondary).lineLimit(3)
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                        Image(systemName: "pencil")
+                        Text(note).lineLimit(3)
+                    }
+                    .font(.caption).foregroundStyle(.secondary)
                 }
                 HStack(spacing: 6) {
                     if let bookTitle { Text(bookTitle).lineLimit(1); Text("·") }
@@ -260,6 +268,7 @@ enum MarksText {
 }
 
 private struct BookmarkNoteSheet: View {
+    @EnvironmentObject var settings: DuoSettings
     @Environment(\.dismiss) private var dismiss
     let bookmark: Bookmark
     let onSave: (String) -> Void
@@ -268,7 +277,9 @@ private struct BookmarkNoteSheet: View {
     var body: some View {
         NavigationStack {
             TextEditor(text: $note)
+                .font(DuoFont.body(16))
                 .padding()
+                .onDesk(settings.desk)
                 .navigationTitle(L10n.t("しおりのメモ", "Bookmark note"))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {

@@ -77,6 +77,9 @@ struct PageScrubber: View {
         }
         .frame(height: 34)
         .animation(.spring(response: 0.28, dampingFraction: 0.75), value: value == nil)
+        .onChange(of: count, initial: true) { _, n in
+            if ScreenshotMode.target == "scrub", n > 1 { value = Double(n) * 0.62 }
+        }
         .accessibilityElement()
         .accessibilityLabel(L10n.page)
         .accessibilityValue("\(page + 1) / \(count)")

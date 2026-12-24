@@ -28,8 +28,8 @@ struct ReaderTopBar<MenuContent: View>: View {
                 Button(action: onTitle) {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(title).font(DuoFont.title(14)).foregroundStyle(desk.ink).lineLimit(1)
-                        if !subtitle.isEmpty {
-                            Text(subtitle).font(DuoFont.caption(10)).foregroundStyle(desk.ink.opacity(0.66)).lineLimit(1)
+                        if !subtitle.isEmpty, subtitle != title {
+                            Text(subtitle).font(DuoFont.caption(10)).foregroundStyle(desk.ink.opacity(0.76)).lineLimit(1)
                         }
                     }
                     .frame(height: 46)
@@ -107,7 +107,7 @@ struct ReaderBottomBar: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(label).font(DuoFont.caption(13)).monospacedDigit().foregroundStyle(desk.ink)
                     if !remaining.isEmpty {
-                        Text(remaining).font(DuoFont.caption(10)).foregroundStyle(desk.ink.opacity(0.64))
+                        Text(remaining).font(DuoFont.caption(10)).foregroundStyle(desk.ink.opacity(0.76))
                     }
                 }
                 .lineLimit(1)

@@ -43,7 +43,9 @@ struct CoverArt {
     private let vertical: Bool
 
     init(title: String, author: String) {
+        // "Vol. 2" is one word on a cover.
         self.title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "([Vv]ol\\.?|[Nn]o\\.?|[Pp]art|[Bb]ook) (?=[0-9IVX]+$)", with: "$1\u{00A0}", options: .regularExpression)
         self.author = author
         seed = Self.hash(SeriesName.parse(title)?.key ?? title)
         binding = Binding(rawValue: Int(seed % 4)) ?? .cloth

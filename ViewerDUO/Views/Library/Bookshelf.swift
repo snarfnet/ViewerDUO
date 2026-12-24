@@ -235,7 +235,7 @@ private struct ShelfCaption: View {
                 status
             }
             .font(DuoFont.caption(10)).monospacedDigit()
-            .foregroundStyle(desk.ink.opacity(0.66))
+            .foregroundStyle(desk.ink.opacity(0.76))
             .lineLimit(1)
         }
         .frame(maxWidth: .infinity)

@@ -118,7 +118,7 @@ struct DeskControls: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(DuoFont.title(17)).foregroundStyle(desk.ink).lineLimit(1)
                     Text([chapter, remaining].filter { !$0.isEmpty }.joined(separator: " · "))
-                        .font(DuoFont.caption(12)).foregroundStyle(desk.ink.opacity(0.66)).lineLimit(1)
+                        .font(DuoFont.caption(12)).foregroundStyle(desk.ink.opacity(0.76)).lineLimit(1)
                 }
                 Spacer(minLength: 8)
                 if controller.supportsSearch { GlyphButton(desk: desk, systemName: "magnifyingglass", label: L10n.search, size: 44) { act(.search) } }

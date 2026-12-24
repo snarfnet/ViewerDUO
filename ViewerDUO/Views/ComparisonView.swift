@@ -58,7 +58,9 @@ struct ComparisonView: View {
                         }
                         .foregroundStyle(Color.primary)
                         .disabled(first?.id == book.id)
+                        .listRowBackground(settings.desk.row)
                     }
+                    .onDesk(settings.desk)
                     .navigationTitle(first == nil ? L10n.t("１冊目を選ぶ", "Choose the first book") : L10n.t("２冊目を選ぶ", "Choose the second book"))
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {

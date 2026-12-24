@@ -136,6 +136,7 @@ struct RecapSheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(22)
             }
+            .onDesk(desk)
             .navigationTitle(L10n.t("ここまでのあらすじ", "The story so far"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button(L10n.done) { dismiss() } } }

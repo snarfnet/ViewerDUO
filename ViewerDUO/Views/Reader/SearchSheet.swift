@@ -41,6 +41,7 @@ struct SearchSheet: View {
                     list(desk)
                 }
             }
+            .onDesk(desk)
             .navigationTitle(L10n.search)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -68,14 +69,14 @@ struct SearchSheet: View {
             }
         }
         .padding(10)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Color(.secondarySystemBackground)))
+        .background(RoundedRectangle(cornerRadius: 12).fill(settings.desk.row))
         .padding(16)
     }
 
     private func list(_ desk: DeskStyle) -> some View {
         List {
             if !results.isEmpty {
-                Text(L10n.t("\(results.count)件", "\(results.count) matches")).font(.caption).foregroundStyle(.secondary)
+                Text(L10n.t("\(results.count)件", "\(results.count) matches")).font(.caption).foregroundStyle(.secondary).listRowBackground(Color.clear)
             }
             ForEach(Array(results.enumerated()), id: \.element.id) { i, hit in
                 Button { onSelect(SearchTrail(query: searched, hits: results, index: i)) } label: {
@@ -85,6 +86,7 @@ struct SearchSheet: View {
                         Text("\(hit.page + 1)").font(.caption).foregroundStyle(.secondary).monospacedDigit()
                     }
                 }
+                .listRowBackground(Color.clear)
             }
         }
         .listStyle(.plain)

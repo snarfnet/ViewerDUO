@@ -228,7 +228,7 @@ struct LibraryView: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(L10n.appName).font(.system(size: 30, weight: .bold, design: .serif)).foregroundStyle(desk.ink)
                 Text(shelf.total == 0 ? L10n.librarySubtitle : L10n.t("\(shelf.total)冊の本棚", shelf.total == 1 ? "1 book" : "\(shelf.total) books"))
-                    .font(DuoFont.caption(12)).foregroundStyle(desk.ink.opacity(0.66))
+                    .font(DuoFont.caption(12)).foregroundStyle(desk.ink.opacity(0.76))
             }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
@@ -550,9 +550,13 @@ struct RenameSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                TextField(L10n.renameTitle, text: $title)
-                TextField(L10n.author, text: $author)
+                Group {
+                    TextField(L10n.renameTitle, text: $title)
+                    TextField(L10n.author, text: $author)
+                }
+                .listRowBackground(settings.desk.row)
             }
+            .onDesk(settings.desk)
             .navigationTitle(L10n.rename)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -571,5 +575,7 @@ struct RenameSheet: View {
             }
         }
         .tint(settings.desk.accent)
+        .preferredColorScheme(settings.desk.isDark ? .dark : .light)
+        .presentationDetents([.medium])
     }
 }

@@ -17,15 +17,19 @@ struct SettingsView: View {
                         .listRowInsets(EdgeInsets())
                         .listRowBackground(Color.clear)
                 }
-                look(desk)
-                letters(desk)
-                if let book { alone(library.book(withID: book.id) ?? book) }
-                turning(desk)
-                reading(desk)
-                Section {
-                    NavigationLink { AboutView() } label: { name("info.circle", L10n.about) }
+                Group {
+                    look(desk)
+                    letters(desk)
+                    if let book { alone(library.book(withID: book.id) ?? book) }
+                    turning(desk)
+                    reading(desk)
+                    Section {
+                        NavigationLink { AboutView() } label: { name("info.circle", L10n.about) }
+                    }
                 }
+                .listRowBackground(desk.row)
             }
+            .onDesk(desk)
             .navigationTitle(L10n.settings)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

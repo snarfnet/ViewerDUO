@@ -98,12 +98,16 @@ struct WeekBars: View {
         let today = Calendar.current.isDateInToday(d.date)
         let named = picked == nil ? today : picked == d.date
         let height = max(d.seconds > 0 ? 3 : 0, plot * CGFloat(min(1, d.seconds / 60 / top)))
+        // The number stands on its bar, or on the line of the goal if that would run through it.
+        let gap = plot * CGFloat(min(1, Double(goal) / top)) - height
+        let lift = gap > 0 && gap < 16 ? gap + 1 : 0
         return VStack(spacing: 0) {
             if !compact {
                 Text(named && d.seconds > 0 ? L10n.t("\(d.minutes)分", "\(d.minutes)m") : " ")
                     .font(.system(size: 11, weight: .semibold, design: .rounded)).foregroundStyle(desk.ink)
                     .fixedSize()
                     .frame(height: above)
+                    .offset(y: -lift)
             } else {
                 Color.clear.frame(height: above)
             }
