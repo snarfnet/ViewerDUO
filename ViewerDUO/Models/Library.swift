@@ -381,7 +381,9 @@ final class Library: ObservableObject {
     }
 
     func delete(_ book: Book) {
-        try? FileManager.default.removeItem(at: fileURL(for: book))
+        // A book that has no file of its own must not take the folder of all the others with it: without a name,
+        // its address is the folder.
+        if !book.fileName.isEmpty { try? FileManager.default.removeItem(at: fileURL(for: book)) }
         try? FileManager.default.removeItem(at: Self.cacheDir(for: book.id))
         try? FileManager.default.removeItem(at: Self.coverURL(for: book.id))
         CoverStore.shared.forget(book.id)
