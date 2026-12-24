@@ -34,7 +34,7 @@ jobs:
         run: scripts/run_tests.sh
       # A failing test should not hide compile errors: go on building, the job is red either way.
       - if: ${{ !cancelled() }}
-        run: brew install xcodegen && xcodegen generate
+        run: scripts/ci_project.sh
       - name: Build
         id: build
         if: ${{ !cancelled() }}

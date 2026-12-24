@@ -99,7 +99,20 @@ private struct HandoverPage: UIViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
-            response.response.mimeType == "application/epub+zip" || !response.canShowMIMEType ? .download : .allow
+            if response.isForMainFrame, let answer = response.response as? HTTPURLResponse, answer.statusCode >= 400 {
+                onEnd(nil, .missing)
+                return .allow
+            }
+            return response.response.mimeType == "application/epub+zip" || !response.canShowMIMEType ? .download : .allow
+        }
+
+        /// The book follows its page by itself. If it does not, say so rather than wait for ever.
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(25))
+                guard let self, self.place == nil else { return }
+                self.onEnd(nil, .missing)
+            }
         }
 
         func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) { download.delegate = self }

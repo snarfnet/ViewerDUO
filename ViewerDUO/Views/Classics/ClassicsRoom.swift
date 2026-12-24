@@ -89,7 +89,10 @@ final class ClassicsRoom: ObservableObject {
 
     private func call(for work: Classic) async throws -> ClassicFetcher.File {
         finish(nil)
-        return try await withCheckedThrowingContinuation { handover = Handover(work: work, answer: $0) }
+        let file = try await withCheckedThrowingContinuation { handover = Handover(work: work, answer: $0) }
+        // While that page slides away nothing else can be shown or closed.
+        try? await Task.sleep(for: .milliseconds(500))
+        return file
     }
 
     /// The book has been handed over, or the page has been closed without it.
