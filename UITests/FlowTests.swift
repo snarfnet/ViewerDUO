@@ -1,0 +1,259 @@
+import XCTest
+
+/// Uses the app the way a reader does, with taps, swipes and long presses, and takes a picture at every stop.
+/// Built and run on CI only, from project-flow.yml; the project that is released knows nothing of it.
+final class FlowTests: XCTestCase {
+    private let app = XCUIApplication()
+    private var stop = 0
+
+    private let guide = "Viewer DUO の使い方", story = "注文の多い料理店"
+
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+        app.launchArguments = ["-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP", "-readerGuideShown", "YES"]
+        app.launch()
+    }
+
+    // MARK: - Tools
+
+    private func snap(_ name: String) {
+        stop += 1
+        let picture = XCTAttachment(screenshot: app.screenshot())
+        picture.name = String(format: "%02d_%@", stop, name)
+        picture.lifetime = .keepAlways
+        add(picture)
+    }
+
+    private func wait(_ what: String, _ seconds: TimeInterval = 10, until done: () -> Bool) {
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end {
+            if done() { return }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.15))
+        }
+        if done() { return }
+        snap("stuck")
+        XCTFail("waited \(Int(seconds)) s for: \(what)")
+    }
+
+    private func button(_ label: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch }
+
+    /// The book standing on the shelf, not the card with the book last read.
+    private func book(_ title: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch }
+
+    private func tap(_ label: String) {
+        let b = button(label)
+        XCTAssertTrue(b.waitForExistence(timeout: 8), "no button “\(label)”")
+        b.tap()
+    }
+
+    private var pages: XCUIElementQuery { app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "本のページ")) }
+    private var paper: XCUIElement { pages.firstMatch }
+
+    /// Page number and number of pages, as VoiceOver would read them.
+    private func place(_ element: XCUIElement? = nil) -> (page: Int, count: Int) {
+        let numbers = ((element ?? paper).value as? String ?? "").split(separator: "/").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+        return numbers.count == 2 ? (numbers[0], numbers[1]) : (0, 0)
+    }
+
+    private func at(_ x: Double, _ y: Double) -> XCUICoordinate { paper.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)) }
+
+    private func open(_ title: String) {
+        tap(title)
+        XCTAssertTrue(paper.waitForExistence(timeout: 12), "the book did not open")
+        wait("the book to be laid out", 20) { place().count > 2 }
+        wait("the controls") { button("ライブラリへ戻る").isHittable }
+    }
+
+    private func close() {
+        if !button("ライブラリへ戻る").isHittable { at(0.5, 0.5).tap() }
+        wait("the controls") { button("ライブラリへ戻る").isHittable }
+        tap("ライブラリへ戻る")
+        wait("the shelf") { button("本を追加").isHittable && !paper.exists }
+    }
+
+    private func go(to chapter: String) {
+        if !button("目次").isHittable { at(0.5, 0.5).tap() }
+        wait("the controls") { button("目次").isHittable }
+        tap("目次")
+        let row = button(chapter)
+        XCTAssertTrue(row.waitForExistence(timeout: 6), "no chapter \(chapter) in the list")
+        snap("contents")
+        row.tap()
+        wait("the list to close") { !row.exists }
+    }
+
+    // MARK: - Reading
+
+    func testTurning() {
+        snap("shelf")
+        open(guide)
+        snap("open")
+        go(to: "第一章")
+        var from = place().page
+        at(0.96, 0.5).tap()
+        wait("a tap on the edge to turn the page") { place().page == from + 1 }
+        wait("the controls to step aside") { !button("ライブラリへ戻る").isHittable }
+
+        at(0.96, 0.5).tap()
+        at(0.96, 0.5).tap()
+        wait("two quick taps to turn two pages") { place().page == from + 3 }
+        from = place().page
+        paper.swipeLeft()
+        wait("a swipe to turn the page") { place().page == from + 1 }
+        paper.swipeRight()
+        wait("a swipe back") { place().page == from }
+
+        // A corner lifted and put down again.
+        at(0.92, 0.8).press(forDuration: 0.05, thenDragTo: at(0.74, 0.76), withVelocity: .slow, thenHoldForDuration: 0.5)
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertEqual(place().page, from, "a page let go early falls back")
+
+        at(0.5, 0.5).tap()
+        wait("a tap in the middle to bring the controls back") { button("ライブラリへ戻る").isHittable }
+        go(to: "第四章")
+        XCTAssertGreaterThan(place().page, from + 1, "a chapter further on")
+        wait("the way back") { button("ページに戻る").isHittable }
+        snap("way_back")
+        tap("ページに戻る")
+        wait("the old page") { place().page == from }
+
+        tap("しおりを挟む")
+        wait("the bookmark") { button("しおりを外す").exists }
+        snap("ribbon")
+        tap("しおりを外す")
+
+        close()
+        snap("shelf_after")
+    }
+
+    func testWritingInTheBook() {
+        open(guide)
+        at(0.96, 0.5).tap()
+        wait("the second page") { place().page > 1 }
+        let words = at(0.5, 0.42)
+        words.press(forDuration: 0.9)
+        wait("the marker colours") { button("黄色のマーカー").isHittable }
+        snap("selected")
+        tap("黄色のマーカー")
+        wait("the menu to go") { !button("黄色のマーカー").exists }
+        words.tap()
+        let note = app.descendants(matching: .any).matching(NSPredicate(format: "placeholderValue == %@", "メモを書く")).firstMatch
+        XCTAssertTrue(note.waitForExistence(timeout: 6), "a tap on the mark opens its note")
+        note.tap()
+        note.typeText("memo")
+        snap("note")
+        tap("削除")
+        wait("the note to close") { !note.exists }
+        close()
+    }
+
+    func testLookAndSearch() {
+        open(guide)
+        let before = place().count
+        tap("見た目")
+        XCTAssertTrue(button("文字を大きく").waitForExistence(timeout: 6), "no look panel")
+        for _ in 0..<4 { button("文字を大きく").tap() }
+        wait("larger type to need more pages", 15) { place().count > before }
+        snap("larger")
+        for _ in 0..<4 { button("文字を小さく").tap() }
+        wait("the old number of pages", 15) { place().count == before }
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+        let top = button("文字を大きく")
+        if top.exists {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.56)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.99)))
+        }
+        wait("the panel to go") { !button("文字を大きく").exists }
+
+        if !button("検索").isHittable { at(0.5, 0.5).tap() }
+        wait("the controls") { button("検索").isHittable }
+        tap("検索")
+        let field = app.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 6), "no search field")
+        field.tap()
+        field.typeText("iPhone\n")
+        let hit = app.cells.element(boundBy: 1)
+        XCTAssertTrue(hit.waitForExistence(timeout: 8), "nothing found")
+        snap("results")
+        hit.tap()
+        wait("the steps through the results") { button("次の結果").isHittable }
+        snap("found")
+        tap("次の結果")
+        tap("検索を終える")
+        close()
+    }
+
+    /// A book set vertically is bound on the right and read towards the left.
+    func testVerticalBook() {
+        open(story)
+        let from = place().page
+        at(0.04, 0.5).tap()
+        wait("a tap on the left edge to go on") { place().page == from + 1 }
+        paper.swipeRight()
+        wait("a swipe to the right to go on") { place().page == from + 2 }
+        snap("vertical")
+        at(0.5, 0.4).press(forDuration: 0.9)
+        wait("the marker colours") { button("青のマーカー").isHittable }
+        snap("vertical_selected")
+        close()
+    }
+
+    // MARK: - Shelf
+
+    func testShelf() {
+        XCTAssertTrue(book(story).waitForExistence(timeout: 8), "no sample book on the shelf")
+        book(story).press(forDuration: 1.1)
+        snap("menu")
+        tap("お気に入り")
+        wait("the filter for favorites") { button("お気に入り 1").isHittable }
+        tap("お気に入り 1")
+        wait("only the favorite") { book(story).exists && !book(guide).exists }
+        tap("すべて")
+
+        tap("読書の記録")
+        XCTAssertTrue(app.staticTexts.firstMatch.waitForExistence(timeout: 6))
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        snap("journal")
+        app.swipeUp()
+        snap("journal_below")
+        tap("完了")
+
+        tap("設定")
+        XCTAssertTrue(button("大理石").waitForExistence(timeout: 6), "no desks to choose from")
+        button("大理石").tap()
+        snap("settings")
+        tap("完了")
+        wait("the shelf") { button("本を追加").isHittable }
+        snap("marble")
+    }
+
+    func testTwoBooksTurnTogether() {
+        tap("２冊を比較")
+        tap(guide)
+        tap(story)
+        wait("two books", 20) { pages.count == 2 && place(pages.element(boundBy: 0)).count > 2 && place(pages.element(boundBy: 1)).count > 2 }
+        let first = pages.element(boundBy: 0), second = pages.element(boundBy: 1)
+        let a = place(first).page, b = place(second).page
+        tap("2冊をいっしょにめくる")
+        first.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.5)).tap()
+        wait("both books to turn") { place(first).page == a + 1 && place(second).page == b + 1 }
+        snap("together")
+    }
+
+    // MARK: - Everybody
+
+    /// Lists what Apple's own check finds; for reading, not for failing.
+    func testAudit() throws {
+        func audit(_ screen: String) throws {
+            try app.performAccessibilityAudit { issue in
+                print("AUDIT \(screen): \(issue.compactDescription) — \(issue.element?.label ?? "?") \(issue.element.map { "\($0.frame)" } ?? "")")
+                return true
+            }
+        }
+        try audit("shelf")
+        open(guide)
+        try audit("reader")
+        tap("見た目")
+        _ = button("文字を大きく").waitForExistence(timeout: 6)
+        try audit("look")
+    }
+}

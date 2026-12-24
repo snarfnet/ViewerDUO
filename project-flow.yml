@@ -1,0 +1,23 @@
+# The app plus the test that taps through it. Used by CI only: xcodegen generate --spec project-flow.yml
+include: [project.yml]
+targets:
+  ViewerDUOFlow:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: ViewerDUO
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.tokyonasu.ViewerDUO.flow
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: ViewerDUO
+schemes:
+  Flow:
+    build:
+      targets:
+        ViewerDUO: [test]
+        ViewerDUOFlow: [test]
+    test:
+      config: Debug
+      targets: [ViewerDUOFlow]

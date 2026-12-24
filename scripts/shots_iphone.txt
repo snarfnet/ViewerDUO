@@ -16,6 +16,12 @@ guide
 finished
 scrub
 card
+spread
+pictures
+pdf
+pdf_night -screenshot pdf -paper night
+quiet_night -screenshot quiet -paper night -desk slate
+library_marble -screenshot library -desk marble
 en_library -screenshot library -AppleLanguages (en) -AppleLocale en_US
 en_journal -screenshot journal -AppleLanguages (en) -AppleLocale en_US
 en_quiet -screenshot quiet -AppleLanguages (en) -AppleLocale en_US

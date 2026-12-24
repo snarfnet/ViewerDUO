@@ -3,6 +3,7 @@ library
 journal
 reader
 quiet
+spread
 look
 select
 en_library -screenshot library -AppleLanguages (en) -AppleLocale en_US

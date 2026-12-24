@@ -1,0 +1,32 @@
+name: Tap through
+# Uses the app in the simulator like a reader: turns pages, selects words, jumps and comes back. Runs on the larger pool of
+# macOS 26 machines, without the iPhone Duo hinge code. Nothing here signs for release or uploads anything.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['dev/**']
+    paths-ignore: ['**.md']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flow-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  flow:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo xcode-select -s /Applications/Xcode_26.6.app
+      - run: brew install xcodegen && xcodegen generate --spec project-flow.yml
+      - name: Build and tap through
+        run: scripts/ci_flow.sh SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: flow
+          path: shots/flow
+          if-no-files-found: ignore

@@ -1,10 +1,17 @@
 # name [launch arguments]
+closed_library -screenshot library
+closed_reader -screenshot quiet
+@hinge 180
 library
 reader
 quiet
+spread
 journal
 look
 listen
 slide
 comparison
 tabletop -screenshot quiet -fold desk
+@hinge 110
+half_reader -screenshot quiet
+half_library -screenshot library
