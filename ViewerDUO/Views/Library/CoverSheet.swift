@@ -117,7 +117,9 @@ struct CoverSheet: View {
         }
         .onAppear {
             guard ScreenshotMode.target == "cover" else { return }
-            (choice, style, colour) = (.bound, .rings, 4)
+            choice = .bound
+            style = .rings
+            colour = 4
         }
     }
 

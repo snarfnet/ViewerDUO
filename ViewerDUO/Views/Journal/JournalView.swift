@@ -374,7 +374,9 @@ struct MarksCollection: View {
                         }
                 }
             }
+            .listRowBackground(settings.desk.row)
         }
+        .onDesk(settings.desk)
         .searchable(text: $query, prompt: L10n.search)
         .overlay {
             if shown.isEmpty { ContentUnavailableView.search(text: query) }
