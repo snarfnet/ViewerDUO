@@ -106,6 +106,97 @@ func testMarkup() {
     check(up("iPhone 18とA4、3.14、1,000円、A組") == ("iPhone 18とA4、3.14、1,000円、Ａ組", ["18"]), "\(up("iPhone 18とA4、3.14、1,000円、A組"))")
 }
 
+/// Notes about characters, and about where lines stand.
+func testAozora() {
+    func clean(_ t: String) -> String { TextMarkup.parse(t).text }
+    equal(clean("慈※［＃「口＋它」、第3水準1-14-88］《いつくし》み、稍※［＃二の字点、1-2-22］、※［＃ローマ数字1、1-13-21］"), "慈咜み、稍〻、Ⅰ")
+    equal(clean("※［＃「けものへん＋葛」の「人」に代えて「ヒ」、U+733A、123-4］だ"), "猺だ".replacingOccurrences(of: "猺", with: "\u{733A}"))
+    equal(clean("兵馬倥※［＃「てへん＋怱」］と"), "兵馬倥※と", "a character without a number stays a mark")
+    let rare = TextMarkup.parse("※［＃「てへん＋劣」、第3水準1-84-77］《むし》る")
+    equal(rare.ruby, [TextMarkup.Ruby(range: NSRange(location: 0, length: 1), text: "むし")], "a rare character carries its reading")
+    equal(clean("〔E'mile Zola〕と〔c,a va〕、〔n'est pas〕、〔Tu:bingen〕"), "Émile Zolaとça va、〔n'est pas〕、Tübingen")
+
+    let raw = "本文\n［＃３字下げ］三字\n［＃ここから２字下げ、折り返して４字下げ］\nあ\nい\n［＃ここで字下げ終わり］\n［＃地から１字上げ］（大正十年）\n［＃地付き］終\n次の行に［＃２字下げ］途中\n［＃傍点］点々［＃傍点終わり］\n［＃改ページ］\n新"
+    let r = TextMarkup.parse(raw)
+    let ns = r.text as NSString
+    equal(r.indents.map { "\($0.first)/\($0.rest) " + ns.substring(with: $0.range).trimmingCharacters(in: .newlines) }, ["2/4 あ\nい", "3/3 三字"])
+    equal(r.ends.map { "\($0.up) " + ns.substring(with: $0.range).trimmingCharacters(in: .newlines) }, ["1 （大正十年）", "0 終"])
+    equal(r.dots.map { ns.substring(with: $0) }, ["点々"])
+    let pages = RichText.fromPlainText(raw, fallbackTitle: "x")[0]
+    equal(pages.cuts.map { (pages.plain as NSString).substring(from: $0.to) }, ["新\n"], "a new page where the text asks for one")
+    let at = (pages.plain as NSString).range(of: "い").location
+    equal(pages.rich.attribute(.duoIndent, at: at, effectiveRange: nil) as? Int, 204)
+
+    let v = TextMarkup.upright("いろ／＼、しみ／″＼と")
+    equal(v.text, "いろ\u{3033}\u{3035}、しみ\u{3034}\u{3035}\u{200B}と")
+}
+
+/// The first and the last pages of a book.
+func testBookEnds() {
+    let dashes = String(repeating: "-", count: 55)
+    let raw = "モルグ街の殺人事件\nTHE MURDERS IN THE RUE MORGUE\nエドガー・アラン・ポー\n佐々木直次郎訳\n\n\(dashes)\n【テキスト中に現れる記号について】\n\n《》：ルビ\n（例）謎《なぞ》\n\(dashes)\n\n　本文の謎《なぞ》。\n\n\n\n底本：「黒猫」新潮文庫\n　　　1951（昭和26）年8月15日発行\n入力：だれか\n"
+    let book = RichText.fromPlainText(raw, fallbackTitle: "モルグ街の殺人事件")
+    equal(book.count, 1)
+    let ns = book[0].plain as NSString
+    equal(ns.substring(to: book[0].titleLength), "モルグ街の殺人事件\nTHE MURDERS IN THE RUE MORGUE\nエドガー・アラン・ポー\n佐々木直次郎訳")
+    func role(_ s: String) -> Int? { book[0].rich.attribute(.duoTitle, at: ns.range(of: s).location, effectiveRange: nil) as? Int }
+    equal([role("モルグ"), role("THE"), role("エドガー"), role("佐々木"), role("本文")], [1, 2, 3, 3, nil])
+    equal(book[0].cuts.count, 2)
+    let hidden = ns.substring(with: NSRange(location: book[0].cuts[0].from, length: book[0].cuts[0].to - book[0].cuts[0].from))
+    check(hidden.hasPrefix("---") && hidden.hasSuffix("---\n\n") && hidden.contains("（例）"), "the explanations are on no page: \(hidden)")
+    equal(ns.substring(from: book[0].cuts[1].to).prefix(4), "底本：「", "the edition has a page of its own")
+    equal(book[0].rich.attribute(.duoSmall, at: ns.range(of: "入力").location, effectiveRange: nil) as? Bool, true)
+    // The characters are still the ones 1.2 counted.
+    equal(book[0].plain.replacingOccurrences(of: "\n", with: ""), raw.replacingOccurrences(of: "《なぞ》", with: "").replacingOccurrences(of: "《》", with: "").replacingOccurrences(of: "\n", with: ""))
+
+    let giant = RichText.fromPlainText("The Selfish Giant\n\nEvery afternoon, they came.\n\nIt was a garden.", fallbackTitle: "selfish-giant")
+    equal(giant[0].cuts, [.init(from: 19, to: 19)])
+    equal(RichText.fromPlainText("Dear Sir,\n\nEvery afternoon.", fallbackTitle: "letter")[0].titleLength, 0, "an ordinary first line is no title")
+    equal(RichText.fromPlainText("今日は雨。\n\n第一章\nあ\n第二章\nい", fallbackTitle: "x")[0].titleLength, 0)
+    equal(RichText.fromPlainText("本の名\n\n第一章\nあ\n第二章\nい", fallbackTitle: "x")[0].titleLength, 3)
+}
+
+/// Files that break every line after seventy letters.
+func testWrappedLines() {
+    var lines: [String] = []
+    let words = "It was a large lovely garden with soft green grass and here and there over the grass stood beautiful flowers like stars".split(separator: " ")
+    var paragraphs: [String] = []
+    for k in 0..<6 {
+        let text = (0..<60 + k * 7).map { String(words[($0 * 7 + k) % words.count]) }
+        paragraphs.append(text.joined(separator: " "))
+        var line = ""
+        for w in text {
+            if line.count + 1 + w.count > 72 { lines.append(line); line = w } else { line += (line.isEmpty ? "" : " ") + w }
+        }
+        lines += [line, ""]
+    }
+    let verse = ["Tyger Tyger, burning bright,", "In the forests of the night;", "What immortal hand or eye,"]
+    lines += verse
+    let raw = lines.joined(separator: "\n")
+    let out = RichText.fromPlainText(raw, fallbackTitle: "x")[0].plain
+    equal(out.components(separatedBy: "\n").filter { !$0.isEmpty }, paragraphs + verse, "paragraphs are whole again and verse is left alone")
+    equal((out as NSString).length, (raw as NSString).length + 1, "nothing has moved")
+    let japanese = (0..<30).map { _ in "あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわをん、これはぺんです" }.joined(separator: "\n")
+    equal(RichText.fromPlainText(japanese, fallbackTitle: "x")[0].plain, japanese + "\n")
+}
+
+/// A thick novel with a reading every few words has to be ready in a moment.
+func testLongText() {
+    let paragraph = "　吾輩《わがはい》は猫である。名前はまだ無い。どこで生れたかとんと見当《けんとう》がつかぬ。何でも薄暗いじめじめした所でニャーニャー泣いていた事だけは記憶している。\n"
+    #if os(Linux)
+    let count = 300     // Strings are slow here, and nobody reads on Linux.
+    #else
+    let count = 5000
+    #endif
+    let raw = "長い本\nだれか\n\n" + String(repeating: paragraph, count: count)
+    let start = Date()
+    let book = RichText.fromPlainText(raw, fallbackTitle: "長い本")
+    let took = Date().timeIntervalSince(start)
+    print("A text of \(raw.utf16.count) characters took \(took) s")
+    equal(book[0].titleLength, 7)
+    check(took < 6, "opening a long text took \(took) s")
+}
+
 func testPlainText() {
     let raw = "題\n\n第一章　はじめ\n\n　吾輩《わがはい》は猫である。\n\n\n　つづき\n第二章　おわり\n　完《かん》"
     let ch = RichText.fromPlainText(raw, fallbackTitle: "本")

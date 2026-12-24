@@ -10,6 +10,8 @@ final class TextSource: PageSource {
         let range: CFRange
         /// Set for a page that shows one illustration on its own (vertical text cannot hold pictures inline).
         var image: URL? = nil
+        /// The page that names the book and its author.
+        var isTitle = false
     }
 
     private let chapterTexts: [ChapterText]
@@ -140,19 +142,26 @@ final class TextSource: PageSource {
                     if let u = v as? URL { pictures.append((r.location, u)) }
                 }
             }
+            var cuts = chapterTexts[ci].cuts[...]
+            let titleLength = chapterTexts[ci].titleLength
             var next = 0
             var start = 0
             var guardCount = 0
             while start < len && guardCount < 20_000 {
                 guardCount += 1
+                if let c = cuts.first, start >= c.from {
+                    start = max(start, c.to)
+                    cuts.removeFirst()
+                    continue
+                }
                 if next < pictures.count, start == pictures[next].0 {
                     refs.append(PageRef(chapter: ci, range: CFRange(location: start, length: 1), image: pictures[next].1))
                     start += 1
                     next += 1
                     continue
                 }
-                // Text runs up to the next picture; a gap of nothing but line breaks gets no page.
-                let end = next < pictures.count ? pictures[next].0 : len
+                // Text runs up to the next picture or cut; a gap of nothing but line breaks gets no page.
+                let end = min(next < pictures.count ? pictures[next].0 : len, cuts.first?.from ?? len)
                 // Look for the first visible character instead of copying the rest of the chapter on every page:
                 // the copy made pagination quadratic and a long TXT without headings took minutes.
                 if plain.rangeOfCharacter(from: Self.inkCharacters, options: [], range: NSRange(location: start, length: end - start)).location == NSNotFound {
@@ -167,7 +176,7 @@ final class TextSource: PageSource {
                     start += 1
                     continue
                 }
-                refs.append(PageRef(chapter: ci, range: visible))
+                refs.append(PageRef(chapter: ci, range: visible, isTitle: start < titleLength))
                 start += visible.length
             }
             // Every chapter needs at least one page so the contents list can point at it.
@@ -214,37 +223,20 @@ final class TextSource: PageSource {
         return CTRunDelegateCreate(&callbacks, Unmanaged.passRetained(box).toOpaque())
     }
 
-    private static func paragraphStyle(alignment: CTTextAlignment, lineHeight: CGFloat, spacing: CGFloat,
-                                       before: CGFloat, headIndent: CGFloat, firstIndent: CGFloat) -> CTParagraphStyle {
-        var a = alignment
-        var minH = lineHeight
-        var maxH = lineHeight
-        var sp = spacing
-        var bf = before
-        var hi = headIndent
-        var fi = firstIndent
-        return withUnsafePointer(to: &a) { pa in
-            withUnsafePointer(to: &minH) { pmin in
-                withUnsafePointer(to: &maxH) { pmax in
-                    withUnsafePointer(to: &sp) { psp in
-                        withUnsafePointer(to: &bf) { pbf in
-                            withUnsafePointer(to: &hi) { phi in
-                                withUnsafePointer(to: &fi) { pfi in
-                                    let settings = [
-                                        CTParagraphStyleSetting(spec: .alignment, valueSize: MemoryLayout<CTTextAlignment>.size, value: pa),
-                                        CTParagraphStyleSetting(spec: .minimumLineHeight, valueSize: MemoryLayout<CGFloat>.size, value: pmin),
-                                        CTParagraphStyleSetting(spec: .maximumLineHeight, valueSize: MemoryLayout<CGFloat>.size, value: pmax),
-                                        CTParagraphStyleSetting(spec: .paragraphSpacing, valueSize: MemoryLayout<CGFloat>.size, value: psp),
-                                        CTParagraphStyleSetting(spec: .paragraphSpacingBefore, valueSize: MemoryLayout<CGFloat>.size, value: pbf),
-                                        CTParagraphStyleSetting(spec: .headIndent, valueSize: MemoryLayout<CGFloat>.size, value: phi),
-                                        CTParagraphStyleSetting(spec: .firstLineHeadIndent, valueSize: MemoryLayout<CGFloat>.size, value: pfi),
-                                    ]
-                                    return CTParagraphStyleCreate(settings, settings.count)
-                                }
-                            }
-                        }
-                    }
+    private static func paragraphStyle(alignment: CTTextAlignment, lineHeight: CGFloat, spacing: CGFloat = 0, before: CGFloat = 0,
+                                       headIndent: CGFloat = 0, firstIndent: CGFloat = 0, tailIndent: CGFloat = 0) -> CTParagraphStyle {
+        let numbers: [(CTParagraphStyleSpecifier, CGFloat)] = [
+            (.minimumLineHeight, lineHeight), (.maximumLineHeight, lineHeight), (.paragraphSpacing, spacing), (.paragraphSpacingBefore, before),
+            (.headIndent, headIndent), (.firstLineHeadIndent, firstIndent), (.tailIndent, tailIndent),
+        ]
+        // The style copies what the pointers show it, so they need to live no longer than the call.
+        return withUnsafePointer(to: alignment) { align in
+            numbers.map(\.1).withUnsafeBufferPointer { values in
+                var settings = [CTParagraphStyleSetting(spec: .alignment, valueSize: MemoryLayout<CTTextAlignment>.size, value: align)]
+                for (i, n) in numbers.enumerated() {
+                    settings.append(CTParagraphStyleSetting(spec: n.0, valueSize: MemoryLayout<CGFloat>.size, value: values.baseAddress! + i))
                 }
+                return CTParagraphStyleCreate(settings, settings.count)
             }
         }
     }
@@ -275,19 +267,23 @@ final class TextSource: PageSource {
         let fontKey = NSAttributedString.Key(kCTFontAttributeName as String)
         let paraKey = NSAttributedString.Key(kCTParagraphStyleAttributeName as String)
         let vertKey = NSAttributedString.Key(kCTVerticalFormsAttributeName as String)
-        let isJaText = L10n.isJa || rich.string.unicodeScalars.prefix(400).contains { $0.value >= 0x3040 && $0.value <= 0x30FF }
-        let firstIndent: CGFloat = (isJaText && !style.vertical) ? 0 : (style.vertical ? 0 : fs * 1.2)
+        // Alphabetic text is indented as in a novel. Without hyphenation, even right edges tear holes into short lines.
+        let sample = rich.string.unicodeScalars.prefix(400)
+        let alphabetic = !style.vertical && sample.filter { $0.value > 0x2E7F }.count * 5 < sample.count
+        let firstIndent: CGFloat = alphabetic ? fs * 1.2 : 0
+        let sides: CTTextAlignment = style.vertical ? .natural : alphabetic && textRect.width < fs * 23 ? .left : .justified
+        let lineLength = style.vertical ? textRect.height : textRect.width
 
         out.addAttribute(fontKey, value: baseFont, range: full)
         out.addAttribute(colorKey, value: fg, range: full)
         if style.vertical { out.addAttribute(vertKey, value: true, range: full) }
-        out.addAttribute(paraKey, value: paragraphStyle(alignment: style.vertical ? .natural : .justified, lineHeight: lineH,
-                                                        spacing: paraSpace, before: 0, headIndent: 0,
-                                                        firstIndent: firstIndent), range: full)
+        out.addAttribute(paraKey, value: paragraphStyle(alignment: sides, lineHeight: lineH, spacing: paraSpace, firstIndent: firstIndent), range: full)
 
         // Paragraph-level attributes are applied per paragraph so headings/quotes get their own spacing.
         let ns = out.string as NSString
         var pos = 0
+        /// The paragraph a chapter opens with, or the first below a heading, is not indented.
+        var opening = true
         while pos < ns.length {
             let pr = ns.paragraphRange(for: NSRange(location: pos, length: 0))
             if pr.length == 0 { break }
@@ -296,10 +292,35 @@ final class TextSource: PageSource {
             let center = attrs[.duoCenter] as? Bool ?? false
             let quote = attrs[.duoQuote] as? Bool ?? false
             let pre = attrs[.duoPre] as? Bool ?? false
+            defer { pos = pr.location + pr.length }
+            if let role = (attrs[.duoTitle] as? Int).flatMap(TitleLine.init) {
+                styleTitle(role, in: out, at: pr, style: style, length: lineLength)
+                continue
+            }
+            if pr.length == 1, ns.character(at: pr.location) == 10, alphabetic {
+                // Paragraphs that are indented need only a hint of the empty line between them.
+                out.addAttribute(paraKey, value: paragraphStyle(alignment: sides, lineHeight: lineH * 0.42), range: pr)
+                continue
+            }
+            let atOpening = opening
+            opening = heading > 0
+            // Notes in the text move a line in, or to the far end; on a narrow page not as far as on the paper they were made for.
+            let indent = heading > 0 ? nil : attrs[.duoIndent] as? Int
+            if indent != nil || attrs[.duoEnd] != nil, heading == 0 {
+                func inset(_ characters: Int) -> CGFloat { min(CGFloat(characters) * fs, lineLength * 0.36) }
+                let up = attrs[.duoEnd] as? Int
+                out.addAttribute(paraKey, value: paragraphStyle(alignment: up != nil ? .right : sides, lineHeight: lineH, spacing: paraSpace,
+                                                                headIndent: inset((indent ?? 0) % 100), firstIndent: inset((indent ?? 0) / 100),
+                                                                tailIndent: -inset(up ?? 0)), range: pr)
+                continue
+            }
+            if atOpening, alphabetic, heading == 0, !center, !quote, !pre, attrs[.duoImage] == nil {
+                out.addAttribute(paraKey, value: paragraphStyle(alignment: sides, lineHeight: lineH, spacing: paraSpace), range: pr)
+            }
             if heading > 0 || center || quote || pre || attrs[.duoImage] != nil {
                 let scale: CGFloat = heading == 1 ? 1.55 : heading == 2 ? 1.35 : heading == 3 ? 1.2 : heading > 0 ? 1.08 : 1
                 let lh = heading > 0 ? fs * scale * max(1.25, style.lineSpacing * 0.9) : lineH
-                let ps = paragraphStyle(alignment: (center || heading > 0 && heading <= 2) ? .center : (pre ? .left : .justified),
+                let ps = paragraphStyle(alignment: (center || heading > 0 && heading <= 2) ? .center : (pre ? .left : sides),
                                         lineHeight: lh,
                                         spacing: heading > 0 ? fs * 0.9 : paraSpace,
                                         before: heading > 0 ? fs * 1.0 : 0,
@@ -310,7 +331,6 @@ final class TextSource: PageSource {
                     out.addAttribute(colorKey, value: style.paper.heading.cgColor, range: pr)
                 }
             }
-            pos = pr.location + pr.length
         }
 
         // Inline fonts.
@@ -362,6 +382,21 @@ final class TextSource: PageSource {
         return out
     }
 
+    /// The name of the book in large letters, its author smaller and, down the page, further down.
+    private static func styleTitle(_ role: TitleLine, in out: NSMutableAttributedString, at range: NSRange, style: TextStyle, length: CGFloat) {
+        let size = style.fontSize * (role == .title ? 1.8 : role == .name ? 1.12 : 0.92)
+        // Long titles are lettered a little smaller rather than broken after a few characters. Latin letters are half as wide.
+        let ems = (out.string as NSString).substring(with: range).unicodeScalars.reduce(CGFloat(0)) { $0 + ($1.value < 32 ? 0 : $1.value < 0x2E80 ? 0.55 : 1) }
+        let fits = role == .title ? min(size, max(style.fontSize * 1.25, length * 0.96 / min(max(ems, 4), 18))) : size
+        let color = role == .title ? style.paper.heading : role == .name ? style.paper.text : style.paper.muted
+        out.addAttribute(NSAttributedString.Key(kCTFontAttributeName as String), value: style.font.uiFont(size: fits, bold: role == .title), range: range)
+        out.addAttribute(NSAttributedString.Key(kCTForegroundColorAttributeName as String), value: color.cgColor, range: range)
+        let down = style.vertical && role == .name
+        out.addAttribute(NSAttributedString.Key(kCTParagraphStyleAttributeName as String),
+                         value: paragraphStyle(alignment: down ? .right : .center, lineHeight: fits * 1.45, spacing: style.fontSize * (role == .title ? 1.1 : 0.5),
+                                               before: role == .name ? style.fontSize * 1.3 : 0, tailIndent: down ? -style.fontSize * 1.6 : 0), range: range)
+    }
+
     /// Furigana, emphasis dots, upright numbers in vertical writing and the small print of a file's own notes.
     private static func applyNotes(to out: NSMutableAttributedString, style: TextStyle, baseLineHeight: CGFloat) {
         let full = NSRange(location: 0, length: out.length)
@@ -379,8 +414,7 @@ final class TextSource: PageSource {
             guard value != nil else { return }
             out.addAttribute(fontKey, value: style.font.uiFont(size: style.fontSize * 0.72), range: range)
             out.addAttribute(colorKey, value: style.paper.muted.cgColor, range: range)
-            out.addAttribute(paraKey, value: paragraphStyle(alignment: .left, lineHeight: baseLineHeight * 0.74, spacing: 0, before: 0,
-                                                            headIndent: 0, firstIndent: 0), range: range)
+            out.addAttribute(paraKey, value: paragraphStyle(alignment: .left, lineHeight: baseLineHeight * 0.74), range: range)
         }
         var readings: [(NSRange, String)] = []
         out.enumerateAttribute(.duoRuby, in: full, options: []) { value, range, _ in
@@ -443,10 +477,13 @@ final class TextSource: PageSource {
             }
         } else {
             let frame = makeFrame(ref, in: rectCT, vertical: style.vertical)
+            if ref.isTitle { drawTitleFrame(around: frame, chapter: ref.chapter, margin: tr.minX, size: size, style: style, ctx: ctx) }
             ctx.textMatrix = .identity
             CTFrameDraw(frame, ctx)
             if !style.vertical { drawImages(in: frame, ctx: ctx) }
         }
+        // A title page carries nothing else.
+        if ref.isTitle { return ctx.makeImage() }
 
         // Running head and folio.
         let muted = style.paper.muted
@@ -459,7 +496,60 @@ final class TextSource: PageSource {
     }
 
     private func makeFrame(_ ref: PageRef, in rect: CGRect, vertical: Bool) -> CTFrame {
-        CTFramesetterCreateFrame(framesetters[ref.chapter], ref.range, CGPath(rect: rect, transform: nil), Self.frameAttributes(vertical: vertical))
+        func frame(_ r: CGRect) -> CTFrame {
+            CTFramesetterCreateFrame(framesetters[ref.chapter], ref.range, CGPath(rect: r, transform: nil), Self.frameAttributes(vertical: vertical))
+        }
+        let whole = frame(rect)
+        guard ref.isTitle else { return whole }
+        // The lines of a title page stand in the middle of it, a little above when they run across.
+        let places = Self.visibleOrigins(whole)
+        guard let first = places.first, let last = places.last else { return whole }
+        if vertical { return frame(rect.offsetBy(dx: rect.width / 2 - (first.x + last.x) / 2, dy: 0)) }
+        return frame(rect.offsetBy(dx: 0, dy: -max(0, rect.height * 0.45 - (rect.height - last.y) / 2)))
+    }
+
+    /// Where the lines with words begin, seen from the corner of the frame.
+    private static func visibleOrigins(_ frame: CTFrame) -> [CGPoint] {
+        let lines = CTFrameGetLines(frame) as! [CTLine]
+        var origins = [CGPoint](repeating: .zero, count: lines.count)
+        CTFrameGetLineOrigins(frame, CFRange(location: 0, length: 0), &origins)
+        return zip(lines, origins).filter { CTLineGetStringRange($0.0).length > 1 }.map(\.1)
+    }
+
+    /// Fine lines around the title page, and a small ornament above the author.
+    private func drawTitleFrame(around frame: CTFrame, chapter: Int, margin: CGFloat, size: CGSize, style: TextStyle, ctx: CGContext) {
+        let ink = style.paper.muted
+        let outer = CGRect(origin: .zero, size: size).insetBy(dx: margin * 0.62, dy: margin * 0.62)
+        ctx.setStrokeColor(ink.withAlphaComponent(0.62).cgColor)
+        ctx.setLineWidth(1.1)
+        ctx.stroke(outer)
+        ctx.setLineWidth(0.5)
+        ctx.stroke(outer.insetBy(dx: 3.4, dy: 3.4))
+
+        guard !style.vertical else { return }
+        let rich = chapterTexts[chapter].rich
+        let lines = CTFrameGetLines(frame) as! [CTLine]
+        func role(_ line: CTLine) -> Int? {
+            let at = CTLineGetStringRange(line)
+            return at.length > 1 && at.location < rich.length ? rich.attribute(.duoTitle, at: at.location, effectiveRange: nil) as? Int : nil
+        }
+        guard let name = lines.firstIndex(where: { role($0) == TitleLine.name.rawValue }), let above = lines[..<name].lastIndex(where: { role($0) != nil }) else { return }
+        var origins = [CGPoint](repeating: .zero, count: name + 1)
+        CTFrameGetLineOrigins(frame, CFRange(location: 0, length: name + 1), &origins)
+        var descent: CGFloat = 0
+        _ = CTLineGetTypographicBounds(lines[above], nil, &descent, nil)
+        // Halfway between the foot of the title and the head of the name.
+        let c = CGPoint(x: size.width / 2, y: CTFrameGetPath(frame).boundingBox.minY + (origins[above].y - descent + origins[name].y + style.fontSize) / 2)
+        ctx.setFillColor(ink.cgColor)
+        ctx.setLineWidth(0.7)
+        for side in [CGFloat(-1), 1] {
+            ctx.move(to: CGPoint(x: c.x + side * 9, y: c.y))
+            ctx.addLine(to: CGPoint(x: c.x + side * 44, y: c.y))
+        }
+        ctx.strokePath()
+        ctx.addLines(between: [CGPoint(x: c.x, y: c.y - 3.4), CGPoint(x: c.x + 3.4, y: c.y), CGPoint(x: c.x, y: c.y + 3.4), CGPoint(x: c.x - 3.4, y: c.y)])
+        ctx.closePath()
+        ctx.fillPath()
     }
 
     func textMap(page: Int, size: CGSize, style: TextStyle) -> PageTextMap? {
@@ -475,6 +565,8 @@ final class TextSource: PageSource {
         var origins = [CGPoint](repeating: .zero, count: ctLines.count)
         CTFrameGetLineOrigins(frame, CFRange(location: 0, length: 0), &origins)
         let base = chapterOffsets[ref.chapter]
+        // On a title page the frame has been moved.
+        let corner = CTFrameGetPath(frame).boundingBox
         var lines: [PageTextMap.Line] = []
         for (i, line) in ctLines.enumerated() {
             let r = CTLineGetStringRange(line)
@@ -484,14 +576,14 @@ final class TextSource: PageSource {
             let range = NSRange(location: base + r.location, length: r.length)
             if style.vertical {
                 // Columns run down from their origin, with the characters centred on it.
-                let x = rectCT.minX + origins[i].x
-                let top = size.height - (rectCT.minY + origins[i].y)
+                let x = corner.minX + origins[i].x
+                let top = size.height - (corner.minY + origins[i].y)
                 let half = font.pointSize * 0.62
                 lines.append(.init(range: range, rect: CGRect(x: x - half, y: top + along[0], width: half * 2, height: max(0, along[r.length] - along[0])),
                                    edges: along.map { top + $0 }))
             } else {
-                let x = rectCT.minX + origins[i].x
-                let baseline = size.height - (rectCT.minY + origins[i].y)
+                let x = corner.minX + origins[i].x
+                let baseline = size.height - (corner.minY + origins[i].y)
                 // The Japanese faces reach a little less high than the Latin ones; both look right with this box.
                 let up = min(font.ascender, font.pointSize * 0.92), down = min(-font.descender, font.pointSize * 0.24)
                 lines.append(.init(range: range, rect: CGRect(x: x + along[0], y: baseline - up, width: max(0, along[r.length] - along[0]), height: up + down),
@@ -584,6 +676,10 @@ final class TextSource: PageSource {
             while searchRange.location < s.length {
                 let r = s.range(of: q, options: [.caseInsensitive, .diacriticInsensitive], range: searchRange)
                 if r.location == NSNotFound { break }
+                if let hidden = ch.cuts.first(where: { r.location >= $0.from && r.location < $0.to }) {
+                    searchRange = NSRange(location: hidden.to, length: s.length - hidden.to)
+                    continue
+                }
                 let global = chapterOffsets[ci] + r.location
                 let pg = page(forOffset: global)
                 let a = max(0, r.location - 24)
