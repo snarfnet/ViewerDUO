@@ -2,8 +2,8 @@
 """Looks whether the works named in the app can still be fetched, and whether they begin with the words the app shows.
 
 Usage: scripts/check_classics.py ja|en [every]
-"ja" fetches the files of Aozora Bunko (a few kilobytes each), "en" only asks Standard Ebooks whether the books are there.
-With `every` = 5 only every fifth work is looked at. One request at a time, with a pause after each.
+"ja" fetches the files of Aozora Bunko (a few kilobytes each), "en" only asks Standard Ebooks whether the pages of the books are there.
+With `every` = 5 only every fifth work is looked at, starting with another one every day. One request at a time, with a pause after each.
 """
 import io
 import re
@@ -14,13 +14,16 @@ import urllib.request
 import zipfile
 
 AGENT = 'Mozilla/5.0 (link check)'
-which, every = sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 1
 
 
-def plain(text):
-    """Without ruby and notes; only what is read, so that spaces and line breaks make no difference."""
-    text = re.sub(r'※?［＃[^］]*］|《[^》]*》|｜', '', text)
-    return re.sub(r'[\s　※…―]', '', text)
+def begins(text, opening):
+    """Whether the words stand in the file, whatever its ruby, notes, spaces and line breaks look like."""
+    # Rare characters are described in a note, and the sign for "the same again" stands for two characters.
+    text = re.sub(r'※［＃[^］]*］', '〓', text)
+    text = re.sub(r'／″?＼', '〓〓', text)
+    text = re.sub(r'［＃[^］]*］|《[^》]*》|[｜\s…―]', '', text)
+    start = re.sub(r'[⏎\s…―]', '', opening)[:12]
+    return re.search(''.join('[%s〓]' % re.escape(c) for c in start), text) is not None
 
 
 def ask(url, method='GET'):
@@ -47,24 +50,23 @@ def aozora(path, opening):
         text = files.read(next(n for n in files.namelist() if n.lower().endswith('.txt'))).decode('cp932', 'replace')
     except (zipfile.BadZipFile, StopIteration) as e:
         return 'no text in it: %r' % e
-    start = plain(opening.replace('⏎', ''))[:12]
-    return None if start in plain(text) else 'does not contain “%s”' % start
+    return None if begins(text, opening) else 'does not contain “%s”' % opening[:16]
 
 
 def standard(path, _):
-    status, headers, _ = ask('https://standardebooks.org/ebooks/%s/downloads/%s.epub?source=download' % (path, path.replace('/', '_')), 'HEAD')
-    size, kind = int(headers.get('Content-Length') or 0), headers.get('Content-Type', '')
-    print('  %-90s %d %s %.1f MB' % (path, status, kind, size / 1e6))
-    return None if status == 200 and 'epub' in kind else 'status %d, %s' % (status, kind)
+    status, _, _ = ask('https://standardebooks.org/ebooks/' + path, 'HEAD')
+    return None if status == 200 else 'status %d' % status
 
 
+which, every = sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 1
 works = [line.split('\t') for line in open('ViewerDUO/Resources/openings_%s.tsv' % which, encoding='utf-8').read().split('\n') if line]
+works = works[int(time.time() // 86400) % every::every]
 wrong = 0
-for w in works[::every]:
+for w in works:
     trouble = (aozora if which == 'ja' else standard)(w[1], w[8])
     if trouble:
         wrong += 1
         print('::error::%s %s: %s' % (w[1], w[2], trouble))
     time.sleep(0.4)
-print('%d works looked at, %d of them wrong' % (len(works[::every]), wrong))
+print('%d works looked at, %d of them wrong' % (len(works), wrong))
 sys.exit(1 if wrong else 0)

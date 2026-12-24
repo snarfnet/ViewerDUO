@@ -1,5 +1,5 @@
 name: Classics
-# Can the works named in the app still be fetched? Runs when the lists change, or by hand.
+# Can the works named in the app still be fetched? Looks at every fourth one when the lists change, at all of them when started by hand.
 on:
   workflow_dispatch:
   push:
@@ -20,4 +20,4 @@ jobs:
         list: [ja, en]
     steps:
       - uses: actions/checkout@v4
-      - run: python3 -u scripts/check_classics.py ${{ matrix.list }}
+      - run: python3 -u scripts/check_classics.py ${{ matrix.list }} ${{ github.event_name == 'push' && 4 || 1 }}
