@@ -29,12 +29,13 @@ struct ComparisonView: View {
                 GeometryReader { geometry in
                     Group {
                         if geometry.size.width >= 700 {
-                            HStack(spacing: 1) { pane(first); pane(second) }
+                            HStack(spacing: 0) { pane(first); seam.frame(width: 1); pane(second) }
                         } else {
-                            VStack(spacing: 1) { pane(first); pane(second) }
+                            VStack(spacing: 0) { pane(first); seam.frame(height: 1); pane(second) }
                         }
                     }
-                    .background(Color.black)
+                    // Each book keeps to its half; the desk goes on under the clock and to the edges of the glass.
+                    .background { DeskBackground(desk: settings.desk) }
                 }
             } else {
                 NavigationStack {
@@ -77,6 +78,11 @@ struct ComparisonView: View {
                 link.on = true
             }
         }
+    }
+
+    /// The line between the two books.
+    private var seam: some View {
+        Color.black.opacity(settings.desk.isDark ? 0.55 : 0.28)
     }
 
     private func pane(_ book: Book) -> some View {
