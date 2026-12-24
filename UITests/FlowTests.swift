@@ -128,21 +128,44 @@ final class FlowTests: XCTestCase {
 
     private func chooseInIconMenu(_ words: String) {
         let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        let icon = home.icons["Viewer DUO"].firstMatch
-        XCTAssertTrue(icon.waitForExistence(timeout: 10), "no icon")
-        for _ in 0..<3 where !icon.isHittable {
-            home.swipeLeft()
+        // The icon is on one page of the Home screen, and there is another of it in the App Library. The one that can
+        // be touched is the one to press; the first one found may be neither on the screen nor of any size.
+        let icons = home.icons.matching(NSPredicate(format: "label == %@", "Viewer DUO"))
+        func inReach() -> XCUIElement? {
+            for i in 0..<min(icons.count, 6) {
+                let icon = icons.element(boundBy: i)
+                if icon.exists, icon.isHittable, icon.frame.width > 20 { return icon }
+            }
+            return nil
+        }
+        XCTAssertTrue(icons.firstMatch.waitForExistence(timeout: 10), "no icon")
+        var found = inReach()
+        for turn in 0..<10 where found == nil {
+            // Through the pages to the last, then all the way back.
+            if turn < 4 { home.swipeLeft() } else { home.swipeRight() }
             RunLoop.current.run(until: Date().addingTimeInterval(1))
+            found = inReach()
+        }
+        guard let icon = found else {
+            keep(XCUIScreen.main.screenshot(), "no_icon")
+            XCTFail("the icon is on no page of the Home screen; \(icons.count) of it known")
+            return
         }
         icon.press(forDuration: 1.5)
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        keep(XCUIScreen.main.screenshot(), "icon_menu")
         let item = home.buttons.matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
         XCTAssertTrue(item.waitForExistence(timeout: 6), "“\(words)” is not in the icon's menu")
+        item.tap()
+    }
+
+    /// A picture of the whole screen, whatever app is on it.
+    private func keep(_ shot: XCUIScreenshot, _ name: String) {
         stop += 1
-        let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        picture.name = String(format: "%02d_icon_menu", stop)
+        let picture = XCTAttachment(screenshot: shot)
+        picture.name = String(format: "%02d_%@", stop, name)
         picture.lifetime = .keepAlways
         add(picture)
-        item.tap()
     }
 
     // MARK: - Classics
@@ -169,7 +192,14 @@ final class FlowTests: XCTestCase {
         wait("the page of the work") { button("本棚に置く").isHittable }
         snap("work")
         tap("本棚に置く")
-        wait("the work to be fetched", 60) { button("本棚にあります").exists }
+        // It arrives, or the reader is told that it did not; then this says what the network answered.
+        let told = app.alerts.firstMatch
+        wait("the work to be fetched", 150) { button("本棚にあります").exists || told.exists }
+        if told.exists {
+            snap("not_fetched")
+            XCTFail("the work was not fetched: " + told.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " / "))
+            return
+        }
         tap("「走れメロス」を読む")
         wait("the book to open", 20) { paper.exists && place().count > 2 }
         RunLoop.current.run(until: Date().addingTimeInterval(1.5))
