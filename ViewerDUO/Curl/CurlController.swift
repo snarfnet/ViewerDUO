@@ -572,7 +572,8 @@ final class CurlController: ObservableObject {
         rest?.work.cancel()
         rest = nil
         guard over else { return }
-        let work = DispatchWorkItem { [weak self] in self?.startRiffling(direction) }
+        let way = direction
+        let work = DispatchWorkItem { [weak self] in self?.startRiffling(way) }
         rest = (screen, work)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.55, execute: work)
     }

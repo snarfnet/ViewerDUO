@@ -38,6 +38,9 @@ final class FlowTests: XCTestCase {
 
     private func button(_ label: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch }
 
+    /// The button that says exactly this: 「表紙で並べる」 is not 「背表紙で並べる」.
+    private func exactly(_ label: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label == %@", label)).firstMatch }
+
     /// The book standing on the shelf, not the card with the book last read.
     private func book(_ title: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch }
 
@@ -332,7 +335,8 @@ final class FlowTests: XCTestCase {
         tap("お気に入り")
         let favorites = app.buttons.matching(NSPredicate(format: "label ENDSWITH %@", "お気に入り 1")).firstMatch
         wait("the filter for favorites") { favorites.exists }
-        favorites.tap()
+        // Its far end may still be beyond the edge of the row.
+        favorites.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).tap()
         wait("only the favorite") { book(story).exists && !book(guide).exists }
         snap("favorites")
         tap("すべて")
@@ -356,8 +360,10 @@ final class FlowTests: XCTestCase {
 
     /// Backs instead of covers: the first tap turns a book round, the second one opens it.
     func testSpines() {
-        tap("背表紙で並べる")
-        wait("the backs of the books") { button("表紙で並べる").exists && book(guide).isHittable }
+        // Right below these buttons lies the card of the book last read; it must not take what is meant for them.
+        XCTAssertTrue(exactly("背表紙で並べる").waitForExistence(timeout: 8), "no button for the backs")
+        exactly("背表紙で並べる").tap()
+        wait("the backs of the books") { exactly("表紙で並べる").exists && book(guide).isHittable && !paper.exists }
         snap("backs")
         book(guide).tap()
         RunLoop.current.run(until: Date().addingTimeInterval(1))
@@ -367,8 +373,8 @@ final class FlowTests: XCTestCase {
         wait("the book to open", 20) { paper.exists && place().count > 2 }
         close()
         snap("back_in_place")
-        tap("表紙で並べる")
-        wait("the covers") { button("背表紙で並べる").exists && book(guide).isHittable }
+        exactly("表紙で並べる").tap()
+        wait("the covers") { exactly("背表紙で並べる").exists && book(guide).isHittable }
     }
 
     /// Another binding from the menu of a book, and back again.

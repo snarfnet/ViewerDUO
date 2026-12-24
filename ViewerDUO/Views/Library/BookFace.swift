@@ -35,6 +35,7 @@ struct CoverImage: View {
             Color(CoverArt(book).dye.base)
                 .overlay { if let image { Image(uiImage: image).resizable().scaledToFill() } }
                 .clipped()
+                .contentShape(Rectangle())
         }
     }
 }
@@ -81,6 +82,7 @@ struct BookFace: View {
             .overlay { BookLight(rtl: rtl) }
             .frame(width: board.width, height: board.height)
             .clipShape(shape)
+            .contentShape(shape)
             .overlay(shape.stroke(.white.opacity(0.16), lineWidth: 0.6))
     }
 }

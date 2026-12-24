@@ -36,6 +36,9 @@ struct ContinueCard: View {
                 .frame(maxWidth: .infinity, minHeight: 182, alignment: .leading)
                 .background { CoverGlow(book: book, image: image) }
                 .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+                // What is cut away would still be touched: the glow reaches far above and below the card, and took the taps
+                // meant for the buttons there.
+                .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(.white.opacity(0.16), lineWidth: 0.7))
                 .shadow(color: .black.opacity(desk.isDark ? 0.38 : 0.22), radius: 16, y: 8)
             }
@@ -82,6 +85,8 @@ struct CoverGlow: View {
             .overlay(Color.black.opacity(0.40))
             .overlay(LinearGradient(colors: [.white.opacity(0.10), .clear, .black.opacity(0.18)], startPoint: .topLeading, endPoint: .bottomTrailing))
             .clipped()
+            // Clipping hides what lies outside but does not keep fingers from it.
+            .contentShape(Rectangle())
             .task(id: image.map(ObjectIdentifier.init)) {
                 guard let image else { return }
                 let made = await Task.detached(priority: .utility) { CoverStore.dissolve(image) }.value
