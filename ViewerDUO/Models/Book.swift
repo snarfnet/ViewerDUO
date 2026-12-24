@@ -204,6 +204,8 @@ struct Book: Identifiable, Codable, Equatable, Hashable {
     var paceProgress: Double? = nil
     /// When the last page was first reached.
     var finishedAt: Date? = nil
+    /// The work this is, if it was fetched as one of the classics ("aozora:1567").
+    var origin: String? = nil
 
     init(id: UUID, title: String, author: String = "", fileName: String, format: BookFormat, addedAt: Date,
          lastOpened: Date? = nil, lastPage: Int = 0, lastOffset: Int = 0, pageCount: Int = 0,
@@ -228,7 +230,7 @@ struct Book: Identifiable, Codable, Equatable, Hashable {
 
     enum CodingKeys: String, CodingKey {
         case id, title, author, fileName, format, addedAt, lastOpened, lastPage, lastOffset, pageCount, bookmarks, rightToLeft, verticalText, turnStyle, hue, readingSeconds, favorite, layoutOverride, trimMargins, divideSpreads
-        case highlights, paceSeconds, paceProgress, finishedAt
+        case highlights, paceSeconds, paceProgress, finishedAt, origin
     }
 
     init(from decoder: Decoder) throws {
@@ -259,6 +261,7 @@ struct Book: Identifiable, Codable, Equatable, Hashable {
         self.paceSeconds = try c.decodeIfPresent(Double.self, forKey: .paceSeconds)
         self.paceProgress = try c.decodeIfPresent(Double.self, forKey: .paceProgress)
         self.finishedAt = try c.decodeIfPresent(Date.self, forKey: .finishedAt)
+        self.origin = try c.decodeIfPresent(String.self, forKey: .origin)
     }
 
     private struct Lossy<Value: Decodable>: Decodable {

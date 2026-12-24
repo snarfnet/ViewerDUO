@@ -504,6 +504,38 @@ final class Library: ObservableObject {
 
     func book(withID id: UUID) -> Book? { books.first { $0.id == id } }
 
+    // MARK: - Classics
+
+    func book(of work: Classic) -> Book? { books.first { $0.origin == work.id } }
+
+    /// Puts a work that has been fetched on the shelf.
+    func shelve(_ work: Classic, _ file: ClassicFetcher.File) async -> Book? {
+        if let b = book(of: work) { return b }
+        if file.ext != "txt" {
+            // The same way in as for a file from outside; it knows its title and brings its own cover.
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("classic-" + UUID().uuidString, isDirectory: true)
+            defer { try? FileManager.default.removeItem(at: dir) }
+            let url = dir.appendingPathComponent("book." + file.ext)
+            guard (try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)) != nil,
+                  (try? file.data.write(to: url)) != nil, let made = await importFiles([url]).books.first,
+                  let i = books.firstIndex(where: { $0.id == made.id }) else { return nil }
+            books[i].title = work.title
+            books[i].author = work.author
+            books[i].origin = work.id
+            save()
+            return books[i]
+        }
+        let id = UUID(), name = id.uuidString + ".txt", url = Self.booksDir.appendingPathComponent(name)
+        guard (try? file.data.write(to: url, options: .atomic)) != nil else { return nil }
+        // Set the way it was printed: down the page, bound on the right.
+        var book = Book(id: id, title: work.name, author: work.author, fileName: name, format: .txt, addedAt: Date(), rightToLeft: true, verticalText: true)
+        book.origin = work.id
+        books.insert(book, at: 0)
+        save()
+        CoverStore.shared.generate(for: book, fileURL: url) { [weak self] in self?.coverVersion += 1 }
+        return book
+    }
+
     // MARK: - Sample / demo
 
     /// Books that come with the app.
@@ -536,6 +568,7 @@ final class Library: ObservableObject {
             // Set the way it was printed: down the page, bound on the right.
             book.verticalText = true
             book.rightToLeft = true
+            if title == nil { book.origin = "aozora:43754" }
         }
         books.append(book)
         save()

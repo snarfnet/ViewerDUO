@@ -46,7 +46,7 @@ struct SeriesSheet: View {
                         .shadow(color: .black.opacity(0.4), radius: 5, x: rtl ? -2 : 2, y: 3)
                 }
                 .frame(height: 134, alignment: .bottom)
-                Text(SeriesName.parse(book.title).map { L10n.t("\($0.mark)巻", "Vol. \($0.volume)") } ?? book.title)
+                Text(SeriesName.parse(book.title)?.label ?? book.title)
                     .font(DuoFont.title(13)).foregroundStyle(desk.ink).lineLimit(1)
                 Group {
                     switch book.shelf {

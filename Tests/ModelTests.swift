@@ -119,6 +119,11 @@ func testSeries() {
     equal(s("カラマーゾフの兄弟（上）"), "カラマーゾフの兄弟|1")
     equal(s("カラマーゾフの兄弟 下巻"), "カラマーゾフの兄弟|3")
     equal(s("こころ中巻"), "こころ|2")
+    equal(s("宮本武蔵 02 地の巻"), "宮本武蔵|2")
+    equal(s("銭形平次捕物控 001 金色の処女"), "銭形平次捕物控|1")
+    equal(SeriesName.parse("宮本武蔵 02 地の巻")?.label, "地の巻")
+    equal(SeriesName.parse("こころ中巻")?.label, L10n.t("中巻", "Vol. 2"))
+    equal(s("歩兵第 12 連隊"), "歩兵第|12", "only stacked if there are more of them")
     // Titles that only look like volumes.
     equal(s("天下"), "-")
     equal(s("地下"), "-")

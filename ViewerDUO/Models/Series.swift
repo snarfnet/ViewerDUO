@@ -8,6 +8,11 @@ struct SeriesName: Equatable {
     let volume: Int
     /// The volume as it was written: "12", "上".
     let mark: String
+    /// The name of the volume itself: 地の巻.
+    var part: String? = nil
+
+    /// What to call the volume where the name of the series is known.
+    var label: String { part ?? L10n.t("\(mark)巻", "Vol. \(volume)") }
 
     /// Two titles with the same key belong together, whatever their spaces and capitals look like.
     var key: String { Self.key(for: name) }
@@ -45,6 +50,9 @@ struct SeriesName: Equatable {
         #"^(.*?)()(上|中|下|前|後)[巻編]\s*$"#,
     ].map { try! NSRegularExpression(pattern: $0, options: [.caseInsensitive]) }
 
+    /// 宮本武蔵 02 地の巻: parts with names of their own, numbered with two or three digits.
+    private static let named = try! NSRegularExpression(pattern: #"^(.*?[\u3040-\u30FF\u4E00-\u9FFF])\s+(\d{2,3})\s+(\S.*)$"#)
+
     private static let parts: [String: Int] = ["上": 1, "前": 1, "中": 2, "下": 3, "後": 3]
 
     private static var known: [String: SeriesName?] = [:]
@@ -74,6 +82,10 @@ struct SeriesName: Equatable {
             let name = original.substring(with: m.range(at: 1)).trimmingCharacters(in: CharacterSet(charactersIn: " 　_-~,(（[［").union(.whitespaces))
             guard !key(for: name).isEmpty else { return nil }
             return SeriesName(name: name, volume: volume, mark: mark)
+        }
+        let whole = title as NSString
+        if whole.length == plain.length, let m = named.firstMatch(in: plain as String, range: NSRange(location: 0, length: plain.length)), let volume = Int(plain.substring(with: m.range(at: 2))) {
+            return SeriesName(name: whole.substring(with: m.range(at: 1)), volume: volume, mark: "\(volume)", part: whole.substring(with: m.range(at: 3)))
         }
         return nil
     }
