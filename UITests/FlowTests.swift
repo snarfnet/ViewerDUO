@@ -299,6 +299,23 @@ final class FlowTests: XCTestCase {
         snap("marble")
     }
 
+    /// Backs instead of covers: the first tap turns a book round, the second one opens it.
+    func testSpines() {
+        tap("背表紙で並べる")
+        wait("the backs of the books") { button("表紙で並べる").exists && book(guide).isHittable }
+        snap("backs")
+        book(guide).tap()
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        snap("face")
+        XCTAssertFalse(paper.exists, "the first tap only turns it round")
+        book(guide).tap()
+        wait("the book to open", 20) { paper.exists && place().count > 2 }
+        close()
+        snap("back_in_place")
+        tap("表紙で並べる")
+        wait("the covers") { button("背表紙で並べる").exists && book(guide).isHittable }
+    }
+
     func testTwoBooksTurnTogether() {
         tap("２冊を比較")
         tap(guide)

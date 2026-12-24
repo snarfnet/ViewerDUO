@@ -107,6 +107,24 @@ func testPainting() {
     equal(Highlight.tidy("It was a won-\nderful day\nin May.\nThe end"), "It was a wonderful day in May.\nThe end")
 }
 
+func testSpines() {
+    func b(_ t: String, _ pages: Int) -> Book { Book(id: UUID(), title: t, fileName: "x", format: .txt, addedAt: Date(), pageCount: pages) }
+    check((0...40).map { SpineRow.breadth($0 * 50 + 1) }.allSatisfy { $0 >= 20 && $0 <= 46 } && SpineRow.breadth(900) > SpineRow.breadth(300), "a thick book has a broad back")
+    equal(SpineRow.breadth(0), SpineRow.breadth(160), "a book never opened is of middling size")
+    equal(SpineRow.height("呪術廻戦（3）", in: 168), SpineRow.height("呪術廻戦（11）", in: 168), "volumes of a series are of one height")
+    let books = (0..<61).map { b("Book \(Character(UnicodeScalar(65 + $0 % 26)!)) of \($0 * 7919 % 101) stars", $0 * 53 % 900) }
+    for width in [CGFloat(346), 700, 60] {
+        let rows = SpineRow.fill(books, width: width, room: 168)
+        equal(rows.flatMap(\.places).map(\.id), books.map(\.id), "every book has its place, in the same order")
+        check(rows.allSatisfy { r in r.places.allSatisfy { $0.x >= 0 && $0.x + $0.size.width <= width && $0.size.height <= 168 && $0.size.height > 140 } }, "no book sticks out")
+        check(rows.allSatisfy { r in zip(r.places, r.places.dropFirst()).allSatisfy { $0.x + $0.size.width < $1.x } }, "no two books in one place")
+        check(rows.dropLast().allSatisfy { r in r.places.allSatisfy { $0.lean == 0 } }, "only the last book leans")
+    }
+    let few = SpineRow.fill(Array(books.prefix(5)), width: 346, room: 168)
+    check(few.count == 1 && few[0].places[4].lean == 7 && few[0].places[4].x > few[0].places[3].x + few[0].places[3].size.width + 12, "with room to spare the last one leans")
+    check(SpineRow.fill(Array(books.prefix(1)), width: 346, room: 168)[0].places[0].lean == 0 && SpineRow.fill([], width: 346, room: 168).isEmpty, "a single book stands upright")
+}
+
 func testSeries() {
     func s(_ t: String) -> String { SeriesName.parse(t).map { "\($0.name)|\($0.volume)" } ?? "-" }
     equal(s("鬼滅の刃 第1巻"), "鬼滅の刃|1")

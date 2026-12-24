@@ -20,6 +20,7 @@ try testBookModel(old)
 testReadingLog()
 testPainting()
 testSeries()
+testSpines()
 testTextMap()
 TextMarkup.rareTable = { try? String(contentsOfFile: "ViewerDUO/Resources/gaiji.txt", encoding: .utf8) }
 testMarkup()

@@ -139,7 +139,7 @@ private struct ShelfSlot: View {
         .buttonStyle(PressableStyle(scale: 0.96))
         .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 4))
         .contextMenu { menu }
-        .accessibilityLabel(spoken)
+        .accessibilityLabel(item.isSeries ? "\(item.title), \(L10n.t("\(item.books.count)冊", "\(item.books.count) books"))" : book.spoken)
     }
 
     private func single(_ book: Book, in room: CGSize) -> some View {
@@ -184,14 +184,16 @@ private struct ShelfSlot: View {
             BookMenu(book: book, act: act)
         }
     }
+}
 
-    private var spoken: String {
-        if item.isSeries { return "\(item.title), \(L10n.t("\(item.books.count)冊", "\(item.books.count) books"))" }
-        var out = [book.title]
-        if !book.author.isEmpty { out.append(book.author) }
-        switch book.shelf {
+extension Book {
+    /// Title, author and how far it has been read, for VoiceOver.
+    var spoken: String {
+        var out = [title]
+        if !author.isEmpty { out.append(author) }
+        switch shelf {
         case .unread: out.append(L10n.t("未読", "Unread"))
-        case .reading: out.append("\(Int(book.progress * 100))%")
+        case .reading: out.append("\(Int(progress * 100))%")
         case .finished: out.append(L10n.t("読了", "Finished"))
         }
         return out.joined(separator: ", ")
@@ -218,7 +220,7 @@ struct BookMenu: View {
 }
 
 /// Title and progress on the wall below the board.
-private struct ShelfCaption: View {
+struct ShelfCaption: View {
     let item: ShelfItem
     let desk: DeskStyle
 

@@ -47,17 +47,10 @@ struct CoverArt {
         self.title = title.trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: "([Vv]ol\\.?|[Nn]o\\.?|[Pp]art|[Bb]ook) (?=[0-9IVX]+$)", with: "$1\u{00A0}", options: .regularExpression)
         self.author = author
-        seed = Self.hash(SeriesName.parse(title)?.key ?? title)
+        seed = (SeriesName.parse(title)?.key ?? title).seed
         binding = Binding(rawValue: Int(seed % 4)) ?? .cloth
         dye = Self.dyes[Int(seed / 7 % UInt64(Self.dyes.count))]
         vertical = title.unicodeScalars.contains { (0x3040...0x30FF).contains($0.value) || (0x3400...0x9FFF).contains($0.value) }
-    }
-
-    /// The same for the same title on every device and in every version (Swift's own hash is not).
-    private static func hash(_ s: String) -> UInt64 {
-        var h: UInt64 = 0xE50FB0BAE1C81475
-        for b in s.utf8 { h = (h ^ UInt64(b)) &* 0x100000001B3 }
-        return h ^ (h >> 29)
     }
 
     func image(scale: CGFloat = 2) -> UIImage {
@@ -329,4 +322,116 @@ struct CoverArt {
 
 extension CoverArt.Dye {
     var color: Color { Color(base) }
+}
+
+// MARK: - The back of the book
+
+extension CoverArt {
+    /// The back as it shows on a shelf. A cover that came with the book goes on around the corner.
+    func spine(_ size: CGSize, scale: CGFloat, cover: UIImage?, rtl: Bool) -> UIImage {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = scale
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+            let cg = ctx.cgContext, w = size.width, h = size.height
+            // Where title and author go, and in what colour.
+            var title = CGRect(x: 2, y: 13, width: w - 4, height: h * 0.60 - 13), name = CGRect(x: 2, y: h * 0.64, width: w - 4, height: h * 0.36 - 25)
+            var ink = Self.cream, small = Self.cream.withAlphaComponent(0.94)
+            if let around = cover.flatMap({ Self.edge(of: $0, right: rtl) }), !around.isPaper {
+                UIImage(cgImage: around.strip, scale: 1, orientation: .upMirrored).draw(in: CGRect(origin: .zero, size: size))
+                cg.setFillColor(around.tone.withAlphaComponent(0.64).cgColor)
+                cg.fill(CGRect(origin: .zero, size: size))
+                if around.isLight { (ink, small) = (Self.ink, Self.ink.withAlphaComponent(0.88)) }
+            } else {
+                switch cover == nil ? binding : .paperback {
+                case .pattern:
+                    fill(cg, dye.base, dye.deep, to: CGPoint(x: 0, y: h))
+                    let slip = CGRect(x: 3.5, y: 9, width: w - 7, height: h * 0.60)
+                    cg.setFillColor(Self.cream.cgColor)
+                    cg.fill(slip)
+                    rule(cg, slip.insetBy(dx: 1.4, dy: 1.4), dye.deep.withAlphaComponent(0.55), 0.5)
+                    title = slip.insetBy(dx: 1, dy: 6)
+                    ink = Self.ink
+                case .paperback:
+                    fill(cg, Self.rgb(0xFBF6EA), Self.rgb(0xEFE5CF), to: CGPoint(x: 0, y: h))
+                    cg.saveGState()
+                    cg.clip(to: CGRect(x: 0, y: h * 0.68, width: w, height: h * 0.32))
+                    fill(cg, dye.base, dye.deep, from: CGPoint(x: 0, y: h * 0.68), to: CGPoint(x: 0, y: h))
+                    cg.restoreGState()
+                    cg.setFillColor(gilt.cgColor)
+                    cg.fill(CGRect(x: 0, y: h * 0.68, width: w, height: 1.2))
+                    name = CGRect(x: 2, y: h * 0.68 + 7, width: w - 4, height: h * 0.32 - 29)
+                    ink = Self.ink
+                case .moon:
+                    fill(cg, dye.deep, dye.base, to: CGPoint(x: 0, y: h))
+                    let r = min(5.5, w * 0.2)
+                    cg.setFillColor(Self.moonlight.cgColor)
+                    cg.fillEllipse(in: CGRect(x: w / 2 - r, y: 11, width: r * 2, height: r * 2))
+                    title = CGRect(x: 2, y: 17 + r * 2, width: w - 4, height: h * 0.62 - 17 - r * 2)
+                case .cloth:
+                    fill(cg, dye.base, dye.deep, to: CGPoint(x: 0, y: h))
+                    cg.setFillColor(dye.trim.withAlphaComponent(0.85).cgColor)
+                    for (y, thick) in [(6, 1.3), (9, 0.5), (h * 0.635, 0.5), (h - 10, 0.5), (h - 7.5, 1.3)] as [(CGFloat, CGFloat)] {
+                        cg.fill(CGRect(x: 0, y: y, width: w, height: thick))
+                    }
+                    title.origin.y += 2
+                    name = CGRect(x: 2, y: h * 0.635 + 6, width: w - 4, height: h * 0.365 - 32)
+                    (ink, small) = (dye.trim, dye.trim)
+                }
+            }
+            down(cg, letters(self.title, 6.5...min(16, w * 0.56), ink: ink, lines: w >= 34 ? 2 : 1, leading: 1.16), in: title, height: h)
+            down(cg, letters(author, 5.5...min(10.5, w * 0.42), ink: small, lines: 1, leading: 1.2, bold: false), in: name, height: h)
+            diamond(cg, CGPoint(x: w / 2, y: h - 16), 2.6, small)
+            bend(cg, size)
+        }
+    }
+
+    /// Japanese titles run down the back, others lie on their side and are read from the top.
+    private func down(_ cg: CGContext, _ words: Lettering, in box: CGRect, height: CGFloat) {
+        var words = words
+        words.singleLineFrom = 0.45
+        guard !vertical else {
+            words.draw(in: box, height: height, cg: cg, atStart: true)
+            return
+        }
+        cg.saveGState()
+        cg.translateBy(x: box.maxX, y: box.minY)
+        cg.rotate(by: .pi / 2)
+        words.draw(in: CGRect(x: 0, y: 0, width: box.height, height: box.width), height: box.width, cg: cg)
+        cg.restoreGState()
+    }
+
+    /// The back is a little round, and the joints on both sides are pressed in.
+    private func bend(_ cg: CGContext, _ size: CGSize) {
+        let shade: [(CGFloat, CGFloat, CGFloat)] = [(0, 0, 0.42), (0.06, 0, 0.16), (0.10, 0, 0.26), (0.16, 1, 0.10), (0.32, 1, 0.20), (0.55, 1, 0), (0.84, 0, 0.12), (0.90, 0, 0.28), (0.94, 0, 0.18), (1, 0, 0.44)]
+        if let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: shade.map { UIColor(white: $0.1, alpha: $0.2).cgColor } as CFArray, locations: shade.map(\.0)) {
+            cg.drawLinearGradient(g, start: .zero, end: CGPoint(x: size.width, y: 0), options: [])
+        }
+        cg.setFillColor(UIColor(white: 1, alpha: 0.28).cgColor)
+        cg.fill(CGRect(x: 0, y: 0, width: size.width, height: 0.7))
+        let foot = CGRect(x: 0, y: size.height - 9, width: size.width, height: 9)
+        cg.saveGState()
+        cg.clip(to: foot)
+        fill(cg, UIColor(white: 0, alpha: 0), UIColor(white: 0, alpha: 0.32), from: foot.origin, to: CGPoint(x: 0, y: size.height))
+        cg.restoreGState()
+    }
+
+    /// The part of a cover beside the back, and its colour on the whole.
+    private static func edge(of cover: UIImage, right: Bool) -> (strip: CGImage, tone: UIColor, isLight: Bool, isPaper: Bool)? {
+        guard let image = cover.cgImage else { return nil }
+        let n = max(2, image.width / 9)
+        guard let strip = image.cropping(to: CGRect(x: right ? image.width - n : 0, y: 0, width: n, height: image.height)) else { return nil }
+        var dot = [UInt8](repeating: 0, count: 4)
+        let drawn = dot.withUnsafeMutableBytes { raw -> Bool in
+            guard let c = CGContext(data: raw.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
+                                    bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return false }
+            c.interpolationQuality = .high
+            c.draw(strip, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            return true
+        }
+        guard drawn else { return nil }
+        let r = CGFloat(dot[0]) / 255, g = CGFloat(dot[1]) / 255, b = CGFloat(dot[2]) / 255
+        let light = 0.299 * r + 0.587 * g + 0.114 * b
+        return (strip, UIColor(red: r, green: g, blue: b, alpha: 1), light > 0.58, light > 0.86)
+    }
 }

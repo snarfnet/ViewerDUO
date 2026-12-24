@@ -645,6 +645,15 @@ final class Library: ObservableObject {
             guard which < ids.count, let id = ids[which] else { continue }
             log.add(seconds: minutes * 60, pages: Int(minutes * 0.8), book: id, on: Date().addingTimeInterval(-Double(back) * day))
         }
+        if ScreenshotMode.target?.hasPrefix("spines") == true {
+            // A shelf of some years, with thin and thick books. Only their names are needed.
+            let all = ClassicsRoom.openings(ClassicsRoom.home)
+            for (n, o) in all.enumerated().filter({ $0.offset % 7 == 3 }).prefix(26) {
+                var b = Book(id: UUID(), title: o.work.name, author: o.work.author, fileName: "", format: .txt, addedAt: Date().addingTimeInterval(-Double(n) * day), pageCount: o.work.length * 100 / 420)
+                b.rightToLeft = L10n.isJa
+                books.append(b)
+            }
+        }
         if ScreenshotMode.target == "pdf" {
             let b = Book(id: UUID(), title: L10n.t("紙と光", "Paper and Light"), author: "", fileName: "demo.pdf", format: .pdf, addedAt: Date())
             DemoPictures.report(to: fileURL(for: b))

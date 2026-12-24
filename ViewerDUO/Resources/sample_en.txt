@@ -52,6 +52,8 @@ Chapter 7 Shelf and journal
 
 Add books takes PDF, EPUB, TXT, ZIP/CBZ, RAR/CBR and folders of images. You can also drag files from another app and drop them on the shelf. The volumes of a series find each other by their numbers and share one place.
 
+The button beside the sorting menu turns the books' backs to you. Tap one to see its cover, and tap again to open it.
+
 Two books can lie open side by side. Tap the chain and they turn together, for reading a translation along with the original.
 
 Touch and hold a book to make it a favorite, mark it as finished, rename it or delete it.

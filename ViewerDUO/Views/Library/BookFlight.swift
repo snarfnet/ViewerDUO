@@ -8,8 +8,13 @@ final class CoverPlaces {
 
     func register(_ id: String, _ view: UIView) { views[id] = Weak(view) }
 
-    /// The place in window coordinates; nil when it is not on the screen.
-    func frame(of id: String) -> CGRect? {
+    /// Where a book on the shelf of backs shows its face.
+    static func face(_ id: String) -> String { "face-" + id }
+
+    /// The place in window coordinates; nil when it is not on the screen. A book that shows its face is taken from there.
+    func frame(of id: String) -> CGRect? { visible(Self.face(id)) ?? visible(id) }
+
+    private func visible(_ id: String) -> CGRect? {
         guard let v = views[id]?.view, let window = v.window else { return nil }
         let r = v.convert(v.bounds, to: nil)
         guard r.width > 1, window.bounds.insetBy(dx: 0, dy: 30).intersects(r) else { return nil }

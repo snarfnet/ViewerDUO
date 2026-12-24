@@ -101,7 +101,9 @@ struct LibraryView: View {
         for f in ShelfFilter.allCases { s.counts[f] = all.reduce(0) { $0 + (f.shows($1) ? 1 : 0) } }
         let q = words
         let books = all.filter { filter.shows($0) && (q.isEmpty || $0.title.localizedCaseInsensitiveContains(q) || $0.author.localizedCaseInsensitiveContains(q)) }
-        s.items = settings.groupSeries && q.isEmpty ? ShelfItem.group(books) : books.map { ShelfItem(id: $0.id.uuidString, title: $0.title, books: [$0]) }
+        // Backs need so little room that the volumes of a series can stand side by side.
+        let grouped = settings.spines && q.isEmpty ? ShelfItem.group(books).flatMap(\.books) : books
+        s.items = settings.groupSeries && !settings.spines && q.isEmpty ? ShelfItem.group(books) : grouped.map { ShelfItem(id: $0.id.uuidString, title: $0.title, books: [$0]) }
         s.recent = filter == .all && q.isEmpty ? library.mostRecent : nil
         s.today = library.log.day(Date()).seconds
         s.streak = library.log.streak()
@@ -222,9 +224,18 @@ struct LibraryView: View {
                         filters(desk, shelf)
                         if shelf.recent != nil || wide { cards(desk, shelf, wide: wide, geo) }
                         if shelf.items.isEmpty { nothing(desk) }
-                        Bookshelf(items: shelf.items, desk: desk, rightToLeft: settings.rightToLeft, version: library.coverVersion,
-                                  width: geo.size.width, empty: opened == nil && flight == nil ? nil : taken, places: places) { act($0, geo) }
-                            .equatable()
+                        let empty = opened == nil && flight == nil ? nil : taken
+                        if settings.spines {
+                            SpineShelf(books: shelf.items.map(\.front), desk: desk, rightToLeft: settings.rightToLeft, version: library.coverVersion,
+                                       width: geo.size.width, empty: empty, places: places) { act($0, geo) }
+                                .equatable()
+                                .transition(.opacity)
+                        } else {
+                            Bookshelf(items: shelf.items, desk: desk, rightToLeft: settings.rightToLeft, version: library.coverVersion,
+                                      width: geo.size.width, empty: empty, places: places) { act($0, geo) }
+                                .equatable()
+                                .transition(.opacity)
+                        }
                         if filter == .all, words.isEmpty { daily(desk, geo).padding(.top, 26) }
                         Color.clear.frame(height: 110)
                     }
@@ -302,36 +313,58 @@ struct LibraryView: View {
     }
 
     private func filters(_ desk: DeskStyle, _ shelf: Shelf) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(ShelfFilter.allCases) { f in
-                    let n = shelf.counts[f] ?? 0
-                    if f == .all || n > 0 || filter == f {
-                        Chip(desk: desk, title: "\(f.name) \(n)", systemName: f.symbol, selected: filter == f) {
-                            settings.tap()
-                            withAnimation(.easeInOut(duration: 0.22)) { filter = f }
+        HStack(spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(ShelfFilter.allCases) { f in
+                        let n = shelf.counts[f] ?? 0
+                        if f == .all || n > 0 || filter == f {
+                            Chip(desk: desk, title: "\(f.name) \(n)", systemName: f.symbol, selected: filter == f) {
+                                settings.tap()
+                                withAnimation(.easeInOut(duration: 0.22)) { filter = f }
+                            }
                         }
                     }
                 }
-                Menu {
-                    Picker(L10n.sort, selection: $settings.sortOrder) {
-                        Text(L10n.sortRecent).tag("recent")
-                        Text(L10n.sortTitle).tag("title")
-                        Text(L10n.sortAuthor).tag("author")
-                        Text(L10n.sortAdded).tag("added")
-                    }
-                    Toggle(isOn: $settings.groupSeries) { Label(L10n.t("シリーズをまとめる", "Stack series"), systemImage: "square.stack") }
-                } label: {
-                    Image(systemName: "arrow.up.arrow.down")
-                        .font(.system(size: 12, weight: .semibold)).foregroundStyle(desk.ink.opacity(0.85))
-                        .frame(width: 40, height: 32)
-                        .background(Capsule().fill(desk.ink.opacity(0.09)))
-                }
-                .accessibilityLabel(L10n.sort)
+                .padding(.leading, 20)
+                .padding(.trailing, 18)
             }
-            .padding(.horizontal, 20)
+            // The last chip fades away before it reaches the buttons that always stay in reach.
+            .mask {
+                HStack(spacing: 0) {
+                    Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 18)
+                }
+            }
+            Button {
+                settings.tap()
+                withAnimation(.easeInOut(duration: 0.28)) { settings.spines.toggle() }
+            } label: { small(settings.spines ? "square.grid.2x2" : "books.vertical", desk) }
+                .buttonStyle(PressableStyle())
+                .accessibilityLabel(settings.spines ? L10n.t("表紙で並べる", "Show covers") : L10n.t("背表紙で並べる", "Show spines"))
+            Menu {
+                Picker(L10n.sort, selection: $settings.sortOrder) {
+                    Text(L10n.sortRecent).tag("recent")
+                    Text(L10n.sortTitle).tag("title")
+                    Text(L10n.sortAuthor).tag("author")
+                    Text(L10n.sortAdded).tag("added")
+                }
+                if !settings.spines {
+                    Toggle(isOn: $settings.groupSeries) { Label(L10n.t("シリーズをまとめる", "Stack series"), systemImage: "square.stack") }
+                }
+            } label: { small("arrow.up.arrow.down", desk) }
+                .accessibilityLabel(L10n.sort)
         }
+        .padding(.trailing, 20)
         .padding(.bottom, 14)
+    }
+
+    private func small(_ symbol: String, _ desk: DeskStyle) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 13, weight: .semibold)).foregroundStyle(desk.ink.opacity(0.88))
+            .frame(width: 40, height: 32)
+            .background(Capsule().fill(desk.ink.opacity(0.09)))
+            .contentShape(Rectangle())
     }
 
     @ViewBuilder
@@ -572,7 +605,7 @@ struct LibraryView: View {
     private func showDemo(_ geo: GeometryProxy) {
         guard let target = ScreenshotMode.target else { return }
         switch target {
-        case "library", "daily", "daily_back": break
+        case "library", "daily", "daily_back", "spines", "spines_out": break
         case "comparison": showComparison = true
         case "journal": showJournal = true
         case "settings": showSettings = true

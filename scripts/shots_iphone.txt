@@ -8,6 +8,9 @@ classics_search
 classics_work
 classics_series
 classics_author
+spines
+spines_out
+spines_ivory -screenshot spines_out -desk ivory
 classics_read
 journal
 series

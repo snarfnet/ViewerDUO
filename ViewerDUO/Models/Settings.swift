@@ -43,6 +43,8 @@ final class DuoSettings: ObservableObject {
     @Published var sortOrder: String { didSet { d.set(sortOrder, forKey: "sortOrder") } }
     /// The volumes of a series share one place on the shelf.
     @Published var groupSeries: Bool { didSet { d.set(groupSeries, forKey: "groupSeries") } }
+    /// The books turn their backs to the room instead of their covers.
+    @Published var spines: Bool { didSet { d.set(spines, forKey: "spines") } }
     /// Read-aloud speed (AVSpeechUtterance rate, 0.5 = normal).
     @Published var speechRate: Double { didSet { d.set(speechRate, forKey: "speechRate") } }
     @Published var tapMode: TapMode { didSet { d.set(tapMode.rawValue, forKey: "tapMode") } }
@@ -85,6 +87,7 @@ final class DuoSettings: ObservableObject {
         curlSoftness = d.object(forKey: "curlSoftness") == nil ? 0.5 : d.double(forKey: "curlSoftness")
         sortOrder = d.string(forKey: "sortOrder") ?? "recent"
         groupSeries = d.object(forKey: "groupSeries") == nil ? true : d.bool(forKey: "groupSeries")
+        spines = d.bool(forKey: "spines")
         turnStyle = d.string(forKey: "turnStyle") ?? "curl"
         speechRate = d.object(forKey: "speechRate") == nil ? 0.5 : d.double(forKey: "speechRate")
         tapMode = TapMode(rawValue: d.string(forKey: "tapMode") ?? "") ?? .sides
@@ -103,6 +106,7 @@ final class DuoSettings: ObservableObject {
             warmth = 0
             dim = 0
             nightPaper = false
+            spines = ScreenshotMode.target?.hasPrefix("spines") == true
             footer = .page
             turnStyle = ScreenshotMode.target == "slide" ? "slide" : "curl"
             coverAlone = true
