@@ -9,9 +9,16 @@ extension NSAttributedString.Key {
     static let duoQuote = NSAttributedString.Key("duo.quote")
     static let duoImage = NSAttributedString.Key("duo.image")       // URL
     static let duoPre = NSAttributedString.Key("duo.pre")
-    static let duoRuby = NSAttributedString.Key("duo.ruby")         // String: the reading printed beside the word
+    static let duoRuby = NSAttributedString.Key("duo.ruby")         // RubyReading
     static let duoDots = NSAttributedString.Key("duo.dots")         // a dot beside every character
     static let duoSmall = NSAttributedString.Key("duo.small")       // notes about the text rather than the text
+}
+
+/// A reading printed beside a word. An object, so that two equal readings next to each other
+/// (人《ひと》人《ひと》) stay two attributes instead of melting into one.
+final class RubyReading: NSObject {
+    let text: String
+    init(_ text: String) { self.text = text }
 }
 
 struct ChapterText {
@@ -49,7 +56,7 @@ enum RichText {
     static func fromPlainText(_ raw: String, fallbackTitle: String) -> [ChapterText] {
         let markup = TextMarkup.parse(raw)
         let whole = NSMutableAttributedString(string: markup.text)
-        for r in markup.ruby { whole.addAttribute(.duoRuby, value: r.text, range: r.range) }
+        for r in markup.ruby { whole.addAttribute(.duoRuby, value: RubyReading(r.text), range: r.range) }
         for r in markup.dots { whole.addAttribute(.duoDots, value: true, range: r) }
         if let r = markup.legend { whole.addAttribute(.duoSmall, value: true, range: r) }
 
@@ -305,7 +312,7 @@ enum RichText {
         func attach(_ reading: String, to range: NSRange) {
             let text = reading.trimmingCharacters(in: .whitespacesAndNewlines)
             guard range.length > 0, !text.isEmpty else { return }
-            out.addAttribute(.duoRuby, value: text, range: range)
+            out.addAttribute(.duoRuby, value: RubyReading(text), range: range)
         }
         func visit(_ n: DVXMLNode) {
             for piece in n.pieces {

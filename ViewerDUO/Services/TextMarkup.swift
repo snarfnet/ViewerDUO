@@ -50,6 +50,8 @@ enum TextMarkup {
         var copied = 0
         /// Where the last ｜ stood in the cleaned text; it says where the word below the next 《》 begins.
         var bar: Int?
+        /// End of the last word that got a reading; the next word cannot reach back over it.
+        var taken = 0
         for m in rubyPattern.matches(in: out.text, range: NSRange(location: 0, length: ns.length)) {
             clean.append(ns.substring(with: NSRange(location: copied, length: m.range.location - copied)))
             copied = m.range.location + m.range.length
@@ -63,9 +65,10 @@ enum TextMarkup {
             if let b = bar, b < end, end - b <= 40, clean.range(of: "\n", options: [], range: NSRange(location: b, length: end - b)).location == NSNotFound {
                 start = b
             } else {
-                start = wordStart(in: clean, before: end)
+                start = wordStart(in: clean, before: end, notBefore: taken)
             }
             bar = nil
+            taken = end
             if start < end, !reading.isEmpty, !reading.contains("\n") {
                 out.ruby.append(Ruby(range: NSRange(location: start, length: end - start), text: reading))
             }
@@ -88,12 +91,12 @@ enum TextMarkup {
     }
 
     /// Without a ｜ the reading belongs to the run of kanji (or of one other script) right before it.
-    private static func wordStart(in s: NSString, before end: Int) -> Int {
-        guard end > 0 else { return end }
+    private static func wordStart(in s: NSString, before end: Int, notBefore limit: Int) -> Int {
+        guard end > limit else { return end }
         let kind = script(s.character(at: end - 1))
         guard kind != .other else { return end }
         var start = end - 1
-        while start > 0, end - start < 24, script(s.character(at: start - 1)) == kind { start -= 1 }
+        while start > limit, end - start < 24, script(s.character(at: start - 1)) == kind { start -= 1 }
         return start
     }
 
@@ -173,15 +176,17 @@ enum TextMarkup {
 
     /// Prepares a line of vertical writing: short numbers and "!?" stand upright inside one character cell
     /// (tate-chu-yoko), single digits and longer numbers become full-width. The length never changes.
-    static func upright(_ text: String) -> (text: String, combined: [NSRange]) {
+    static func upright(_ text: String) -> (text: String, combined: [NSRange], changed: [Int]) {
         let out = NSMutableString(string: text)
         var combined: [NSRange] = []
+        var changed: [Int] = []
         let full = NSRange(location: 0, length: out.length)
         func widen(_ r: NSRange) {
             for i in r.location..<(r.location + r.length) {
                 let c = out.character(at: i)
                 guard c > 0x20, c < 0x7F, let u = UnicodeScalar(c + 0xFEE0) else { continue }
                 out.replaceCharacters(in: NSRange(location: i, length: 1), with: String(Character(u)))
+                changed.append(i)
             }
         }
         for m in shortNumber.matches(in: text, range: full) {
@@ -191,14 +196,15 @@ enum TextMarkup {
             if m.range.length == 2 {
                 for i in m.range.location..<(m.range.location + 2) {
                     let c = out.character(at: i)
-                    if c == 0xFF01 { out.replaceCharacters(in: NSRange(location: i, length: 1), with: "!") }
-                    if c == 0xFF1F { out.replaceCharacters(in: NSRange(location: i, length: 1), with: "?") }
+                    guard c == 0xFF01 || c == 0xFF1F else { continue }
+                    out.replaceCharacters(in: NSRange(location: i, length: 1), with: c == 0xFF01 ? "!" : "?")
+                    changed.append(i)
                 }
                 combined.append(m.range)
             } else {
                 widen(m.range)
             }
         }
-        return (out as String, combined)
+        return (out as String, combined, changed)
     }
 }

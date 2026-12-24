@@ -23,6 +23,8 @@ testMarkup()
 testPlainText()
 try testEPUB()
 try testZip()
+testPageFit()
+testMargins()
 try? FileManager.default.removeItem(at: Library.root)
 
 print("\(checks) checks, \(failures) failed")

@@ -110,8 +110,12 @@ func testPlainText() {
     equal(ch[1].plain, "第一章　はじめ\n\n　吾輩は猫である。\n\n　つづき\n")
     let at = (ch[1].plain as NSString).range(of: "吾輩")
     var r = NSRange()
-    equal(ch[1].rich.attribute(.duoRuby, at: at.location, effectiveRange: &r) as? String, "わがはい")
+    equal((ch[1].rich.attribute(.duoRuby, at: at.location, effectiveRange: &r) as? RubyReading)?.text, "わがはい")
     equal(r, at)
+    var readings = 0
+    let twins = RichText.fromPlainText("人《ひと》人《ひと》", fallbackTitle: "x")[0].rich
+    twins.enumerateAttribute(.duoRuby, in: NSRange(location: 0, length: twins.length), options: []) { v, _, _ in if v != nil { readings += 1 } }
+    equal(readings, 2, "equal readings side by side stay apart")
     equal(ch[1].rich.attribute(.duoHeading, at: 0, effectiveRange: nil) as? Int, 2)
     equal(ch[2].plain, "第二章　おわり\n　完\n")
     // Headings that only the notes give away.
@@ -146,7 +150,7 @@ func testEPUB() throws {
     equal(ch.plain, "一章\n銀河の岸に北極。\n")
     var found: [String] = []
     ch.rich.enumerateAttribute(.duoRuby, in: NSRange(location: 0, length: ch.rich.length), options: []) { v, r, _ in
-        if let v = v as? String { found.append((ch.plain as NSString).substring(with: r) + "=" + v) }
+        if let v = v as? RubyReading { found.append((ch.plain as NSString).substring(with: r) + "=" + v.text) }
     }
     equal(found, ["銀=ぎん", "河=が", "岸=きし", "北=ほっ", "極=きょく"])
 }

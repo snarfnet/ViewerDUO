@@ -7,6 +7,6 @@ trap 'rm -rf "$OUT"' EXIT
 APP=ViewerDUO
 swiftc -swift-version 5 -Onone -o "$OUT/tests" Tests/*.swift \
   $APP/Models/Book.swift $APP/Models/L10n.swift $APP/Models/ReadingLog.swift \
-  $APP/Services/PageTextMap.swift $APP/Services/TextMarkup.swift $APP/Services/RichText.swift \
+  $APP/Services/PageTextMap.swift $APP/Services/PageFit.swift $APP/Services/TextMarkup.swift $APP/Services/RichText.swift \
   $APP/Services/EPUBParser.swift $APP/Services/ExtractionSupport.swift $APP/Services/MiniZip.swift
 "$OUT/tests"

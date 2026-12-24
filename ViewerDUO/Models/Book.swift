@@ -214,11 +214,14 @@ struct Chapter: Identifiable, Hashable {
     let title: String
     let page: Int
     let depth: Int
+    /// First character of the chapter in a text book. Page numbers change with the type size; this does not.
+    let offset: Int?
 
-    init(title: String, page: Int, depth: Int = 0) {
+    init(title: String, page: Int, depth: Int = 0, offset: Int? = nil) {
         self.title = title
         self.page = page
         self.depth = depth
+        self.offset = offset
     }
 }
 

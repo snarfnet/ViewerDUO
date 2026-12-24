@@ -96,7 +96,8 @@ final class TextSource: PageSource {
         let loc = min(max(0, ref.range.location), s.length)
         let len = min(max(0, ref.range.length), s.length - loc)
         return s.substring(with: NSRange(location: loc, length: len))
-            .replacingOccurrences(of: RichText.objectReplacement, with: "")
+            // Same length, so a position in these words is still a position in the book.
+            .replacingOccurrences(of: RichText.objectReplacement, with: " ")
     }
 
     // MARK: - Layout
@@ -177,7 +178,7 @@ final class TextSource: PageSource {
         chapterStartPage = starts
         lock.unlock()
         chapters = chapterTexts.enumerated().compactMap { i, c in
-            chapterTexts.count > 1 ? Chapter(title: c.title, page: starts[i]) : nil
+            chapterTexts.count > 1 ? Chapter(title: c.title, page: starts[i], offset: chapterOffsets[i]) : nil
         }
     }
 
@@ -262,7 +263,12 @@ final class TextSource: PageSource {
         let full = NSRange(location: 0, length: out.length)
         let fs = style.fontSize
         let baseFont = style.font.uiFont(size: fs)
-        let lineH = fs * style.lineSpacing
+        // Furigana needs room between the lines.
+        var hasRuby = false
+        rich.enumerateAttribute(.duoRuby, in: full, options: [.longestEffectiveRangeNotRequired]) { v, _, stop in
+            if v != nil { hasRuby = true; stop.pointee = true }
+        }
+        let lineH = fs * (hasRuby ? max(style.lineSpacing, 1.65) : style.lineSpacing)
         let paraSpace = fs * 0.45
         let fg = style.paper.text.cgColor
         let colorKey = NSAttributedString.Key(kCTForegroundColorAttributeName as String)
@@ -327,6 +333,8 @@ final class TextSource: PageSource {
             out.addAttribute(fontKey, value: font, range: range)
         }
 
+        applyNotes(to: out, style: style, baseLineHeight: lineH)
+
         // Images become run delegates that reserve space; the bitmap is drawn after the frame.
         var imageRanges: [(NSRange, URL)] = []
         out.enumerateAttribute(.duoImage, in: full, options: []) { value, range, _ in
@@ -354,6 +362,58 @@ final class TextSource: PageSource {
         return out
     }
 
+    /// Furigana, emphasis dots, upright numbers in vertical writing and the small print of a file's own notes.
+    private static func applyNotes(to out: NSMutableAttributedString, style: TextStyle, baseLineHeight: CGFloat) {
+        let full = NSRange(location: 0, length: out.length)
+        let rubyKey = NSAttributedString.Key(kCTRubyAnnotationAttributeName as String)
+        let fontKey = NSAttributedString.Key(kCTFontAttributeName as String)
+        let colorKey = NSAttributedString.Key(kCTForegroundColorAttributeName as String)
+        let paraKey = NSAttributedString.Key(kCTParagraphStyleAttributeName as String)
+
+        func annotation(_ text: String) -> CTRubyAnnotation {
+            let attributes: [CFString: Any] = [kCTRubyAnnotationSizeFactorAttributeName: 0.5]
+            return CTRubyAnnotationCreateWithAttributes(.auto, .auto, .before, text as CFString, attributes as CFDictionary)
+        }
+
+        out.enumerateAttribute(.duoSmall, in: full, options: []) { value, range, _ in
+            guard value != nil else { return }
+            out.addAttribute(fontKey, value: style.font.uiFont(size: style.fontSize * 0.72), range: range)
+            out.addAttribute(colorKey, value: style.paper.muted.cgColor, range: range)
+            out.addAttribute(paraKey, value: paragraphStyle(alignment: .left, lineHeight: baseLineHeight * 0.74, spacing: 0, before: 0,
+                                                            headIndent: 0, firstIndent: 0), range: range)
+        }
+        var readings: [(NSRange, String)] = []
+        out.enumerateAttribute(.duoRuby, in: full, options: []) { value, range, _ in
+            if let r = value as? RubyReading { readings.append((range, r.text)) }
+        }
+        for (range, text) in readings { out.addAttribute(rubyKey, value: annotation(text), range: range) }
+
+        let ns = out.string as NSString
+        let dot = annotation(style.vertical ? "﹅" : "・")
+        var dotted: [NSRange] = []
+        out.enumerateAttribute(.duoDots, in: full, options: []) { value, range, _ in
+            if value != nil { dotted.append(range) }
+        }
+        for range in dotted {
+            var i = range.location
+            while i < range.location + range.length {
+                let r = ns.rangeOfComposedCharacterSequence(at: i)
+                i = r.location + max(1, r.length)
+                // A word that already carries a reading keeps the reading.
+                if out.attribute(rubyKey, at: r.location, effectiveRange: nil) == nil { out.addAttribute(rubyKey, value: dot, range: r) }
+            }
+        }
+
+        guard style.vertical else { return }
+        let upright = TextMarkup.upright(out.string)
+        let replaced = upright.text as NSString
+        for i in upright.changed {
+            out.mutableString.replaceCharacters(in: NSRange(location: i, length: 1), with: replaced.substring(with: NSRange(location: i, length: 1)))
+        }
+        let combineKey = NSAttributedString.Key(kCTHorizontalInVerticalFormsAttributeName as String)
+        for r in upright.combined { out.addAttribute(combineKey, value: NSNumber(value: r.length), range: r) }
+    }
+
     // MARK: - Rendering
 
     func render(page: Int, size: CGSize, scale: CGFloat, style: TextStyle) -> CGImage? {
@@ -373,7 +433,6 @@ final class TextSource: PageSource {
         // CoreText draws with a y-up origin; the text rect is expressed top-left so convert.
         let tr = met.textRect
         let rectCT = CGRect(x: tr.minX, y: size.height - tr.maxY, width: tr.width, height: tr.height)
-        let path = CGPath(rect: rectCT, transform: nil)
         if let url = ref.image {
             if let img = image(for: url, maxPixel: max(tr.width, tr.height) * scale) {
                 let iw = CGFloat(img.width), ih = CGFloat(img.height)
@@ -383,8 +442,7 @@ final class TextSource: PageSource {
                 ctx.draw(img, in: CGRect(x: rectCT.midX - w / 2, y: rectCT.midY - h / 2, width: w, height: h))
             }
         } else {
-            let fs = framesetters[ref.chapter]
-            let frame = CTFramesetterCreateFrame(fs, ref.range, path, Self.frameAttributes(vertical: style.vertical))
+            let frame = makeFrame(ref, in: rectCT, vertical: style.vertical)
             ctx.textMatrix = .identity
             CTFrameDraw(frame, ctx)
             if !style.vertical { drawImages(in: frame, ctx: ctx) }
@@ -398,6 +456,60 @@ final class TextSource: PageSource {
         drawLine(head, font: small, color: muted, ctx: ctx, at: CGPoint(x: tr.minX, y: size.height - met.headerY - small.ascender * 0.5), maxWidth: tr.width, align: .left)
         drawLine("\(page + 1)", font: small, color: muted, ctx: ctx, at: CGPoint(x: size.width / 2, y: size.height - met.footerY - small.ascender * 0.5), maxWidth: 80, align: .center)
         return ctx.makeImage()
+    }
+
+    private func makeFrame(_ ref: PageRef, in rect: CGRect, vertical: Bool) -> CTFrame {
+        CTFramesetterCreateFrame(framesetters[ref.chapter], ref.range, CGPath(rect: rect, transform: nil), Self.frameAttributes(vertical: vertical))
+    }
+
+    func textMap(page: Int, size: CGSize, style: TextStyle) -> PageTextMap? {
+        prepare(pageSize: size, style: style)
+        guard page >= 0, page < pages.count else { return nil }
+        let ref = pages[page]
+        guard ref.image == nil, ref.range.length > 0 else { return nil }
+        let tr = metrics(for: size, style: style).textRect
+        let rectCT = CGRect(x: tr.minX, y: size.height - tr.maxY, width: tr.width, height: tr.height)
+        let frame = makeFrame(ref, in: rectCT, vertical: style.vertical)
+        let ctLines = CTFrameGetLines(frame) as! [CTLine]
+        guard !ctLines.isEmpty else { return nil }
+        var origins = [CGPoint](repeating: .zero, count: ctLines.count)
+        CTFrameGetLineOrigins(frame, CFRange(location: 0, length: 0), &origins)
+        let base = chapterOffsets[ref.chapter]
+        var lines: [PageTextMap.Line] = []
+        for (i, line) in ctLines.enumerated() {
+            let r = CTLineGetStringRange(line)
+            guard r.length > 0 else { continue }
+            let font = Self.font(of: line) ?? style.font.uiFont(size: style.fontSize)
+            let along = (0...r.length).map { CTLineGetOffsetForStringIndex(line, r.location + $0, nil) }
+            let range = NSRange(location: base + r.location, length: r.length)
+            if style.vertical {
+                // Columns run down from their origin, with the characters centred on it.
+                let x = rectCT.minX + origins[i].x
+                let top = size.height - (rectCT.minY + origins[i].y)
+                let half = font.pointSize * 0.62
+                lines.append(.init(range: range, rect: CGRect(x: x - half, y: top + along[0], width: half * 2, height: max(0, along[r.length] - along[0])),
+                                   edges: along.map { top + $0 }))
+            } else {
+                let x = rectCT.minX + origins[i].x
+                let baseline = size.height - (rectCT.minY + origins[i].y)
+                // The Japanese faces reach a little less high than the Latin ones; both look right with this box.
+                let up = min(font.ascender, font.pointSize * 0.92), down = min(-font.descender, font.pointSize * 0.24)
+                lines.append(.init(range: range, rect: CGRect(x: x + along[0], y: baseline - up, width: max(0, along[r.length] - along[0]), height: up + down),
+                                   edges: along.map { x + $0 }))
+            }
+        }
+        let plain = chapterTexts[ref.chapter].rich.string as NSString
+        let length = min(ref.range.length, plain.length - ref.range.location)
+        guard length > 0 else { return nil }
+        return PageTextMap(page: page, vertical: style.vertical, text: plain.substring(with: NSRange(location: ref.range.location, length: length)),
+                           base: base + ref.range.location, lines: lines)
+    }
+
+    /// The typeface a line starts with.
+    private static func font(of line: CTLine) -> UIFont? {
+        guard let run = (CTLineGetGlyphRuns(line) as! [CTRun]).first else { return nil }
+        let attributes = CTRunGetAttributes(run) as NSDictionary
+        return attributes[kCTFontAttributeName as String] as? UIFont
     }
 
     private func drawPaperTexture(_ ctx: CGContext, size: CGSize, style: TextStyle) {
@@ -478,7 +590,8 @@ final class TextSource: PageSource {
                 let b = min(s.length, r.location + r.length + 40)
                 let snippet = s.substring(with: NSRange(location: a, length: b - a))
                     .replacingOccurrences(of: "\n", with: " ")
-                hits.append(SearchHit(page: pg, snippet: (a > 0 ? "…" : "") + snippet + (b < s.length ? "…" : "")))
+                hits.append(SearchHit(page: pg, snippet: (a > 0 ? "…" : "") + snippet + (b < s.length ? "…" : ""),
+                                      range: NSRange(location: global, length: r.length)))
                 if hits.count >= 300 { return hits }
                 searchRange = NSRange(location: r.location + max(1, r.length), length: s.length - (r.location + max(1, r.length)))
             }
