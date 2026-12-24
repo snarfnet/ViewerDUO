@@ -10,11 +10,25 @@ names = [d for ds in json.load(sys.stdin)["devices"].values() for d in ds if d["
 print(names[-1]["udid"] if names else "")
 sys.stderr.write((names[-1]["name"] if names else "none") + "\n")')
 [ -z "$DEVICE" ] && { echo "no simulator"; exit 1; }
-xcrun simctl boot "$DEVICE" || true
-STATUS=0
-xcodebuild test -project ViewerDUO.xcodeproj -scheme Flow -destination "id=$DEVICE" -derivedDataPath build -resultBundlePath build/flow.xcresult \
-  "${TESTS[@]}" -test-timeouts-enabled YES -maximum-test-execution-time-allowance 420 \
-  CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= "$@" > flow.log 2>&1 || STATUS=$?
+XCODE=(-project ViewerDUO.xcodeproj -scheme Flow -destination "id=$DEVICE" -derivedDataPath build)
+if ! xcodebuild build-for-testing "${XCODE[@]}" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= "$@" > build.log 2>&1; then
+  grep "error: " build.log | grep -v "/SourcePackages/" | sort -u | cut -c1-400
+  tail -30 build.log | cut -c1-400
+  exit 1
+fi
+grep "warning: " build.log | grep "$PWD/" | sort -u | cut -c1-300 || true
+echo "built after $SECONDS s"
+"$(dirname "$0")/ci_ready.sh" "$DEVICE"
+for TRY in 1 2; do
+  STATUS=0
+  rm -rf build/flow.xcresult
+  xcodebuild test-without-building "${XCODE[@]}" -resultBundlePath build/flow.xcresult \
+    "${TESTS[@]}" -test-timeouts-enabled YES -maximum-test-execution-time-allowance 420 > flow.log 2>&1 || STATUS=$?
+  # Once more only if the machine was too slow to bring the tests up at all; a test that failed has failed.
+  grep -qE "never finished bootstrapping|Failed to (launch|install)" flow.log || break
+  echo "the tests did not come up, try $TRY"
+done
+echo "tested after $SECONDS s"
 grep -E "error:|Test Case|^AUDIT|^STUCK|Executed [0-9]" flow.log | grep -v "/SourcePackages/" | sort -u -s -k1,1000 | cut -c1-400 || true
 if [ "$STATUS" != 0 ]; then tail -40 flow.log | cut -c1-400; fi
 for R in $(ls -t ~/Library/Logs/DiagnosticReports/ViewerDUO*.ips 2>/dev/null | head -2); do head -c 6000 "$R"; echo; done

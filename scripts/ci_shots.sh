@@ -24,8 +24,7 @@ print(found[-1]["udid"] if found else "")
 sys.stderr.write((found[-1]["name"] if found else "none") + "\n")' "$KIND")
 [ -z "$DEVICE" ] && { echo "no simulator for $KIND"; exit 1; }
 
-xcrun simctl boot "$DEVICE" || true
-xcrun simctl bootstatus "$DEVICE" -b > /dev/null
+"$(dirname "$0")/ci_ready.sh" "$DEVICE"
 xcrun simctl status_bar "$DEVICE" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
 xcrun simctl install "$DEVICE" "$APP" || exit 1
 
