@@ -43,6 +43,9 @@ struct AboutView: View {
                     Link("aozora.gr.jp", destination: URL(string: "https://www.aozora.gr.jp/")!)
                     Link("standardebooks.org", destination: URL(string: "https://standardebooks.org/")!)
                 }
+                Section(L10n.t("使わせていただいたもの", "Made with")) {
+                    ForEach(Licences.all) { LicenceRow(notice: $0) }
+                }
                 Section {
                     Text(L10n.privacyNote).font(.footnote).foregroundStyle(.secondary)
                 }
