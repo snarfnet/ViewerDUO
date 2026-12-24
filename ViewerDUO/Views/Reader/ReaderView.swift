@@ -40,6 +40,10 @@ struct ReaderView: View {
 
     let book: Book
     var comparisonMode = false
+    /// A marked passage to turn to once the book is open; the way back leads to where the reading stopped.
+    var visiting: Highlight?
+    /// Goes on with the next volume of a series.
+    var onNext: ((Book) -> Void)?
     let onClose: () -> Void
 
     /// The bars are showing.
@@ -51,6 +55,7 @@ struct ReaderView: View {
     @State private var translating: String?
     @State private var showGuide = false
     @State private var showFinished = false
+    @State private var arrived = false
     @State private var slowLoad = false
     @State private var fold: Fold = .none
     /// Page under the finger on the scrubber.
@@ -79,6 +84,7 @@ struct ReaderView: View {
             .onChange(of: live.highlights) { _, _ in controller.showMarks(of: live) }
             .onChange(of: live.bookmarks) { _, _ in controller.showMarks(of: live) }
             .onChange(of: scenePhase) { _, phase in phaseChanged(phase) }
+            .onChange(of: controller.isLoading) { _, loading in if !loading { arrive() } }
             .modifier(ReaderListening(settings: settings, reader: autoReader, ambient: ambient, onChange: updateIdleTimer))
             .modifier(ReaderEvents(finishedAt: live.finishedAt, loading: controller.isLoading, slowLoad: $slowLoad, onFinished: celebrate))
             .sheet(item: sheetOnly) { content(of: $0).environmentObject(settings).environmentObject(library) }
@@ -113,6 +119,8 @@ struct ReaderView: View {
             }
             overlays(desk)
         }
+        // A note being written in a sheet must not shrink the page behind it: a text book would be divided anew.
+        .ignoresSafeArea(.keyboard)
     }
 
     private func pageArea(_ desk: DeskStyle) -> some View {
@@ -246,7 +254,8 @@ struct ReaderView: View {
             .transition(.opacity)
         }
         if showFinished {
-            FinishedCard(desk: desk, book: live, onShelf: close) { withAnimation { showFinished = false } }
+            FinishedCard(desk: desk, book: live, next: onNext == nil ? nil : ShelfItem.next(after: live, in: library.books), coverVersion: library.coverVersion,
+                         onNext: { savePosition(); onNext?($0) }, onShelf: close) { withAnimation { showFinished = false } }
                 .transition(.opacity)
                 .zIndex(10)
         }
@@ -541,6 +550,16 @@ struct ReaderView: View {
         }
     }
 
+    /// The book has been laid out.
+    private func arrive() {
+        guard !arrived, controller.source != nil else { return }
+        arrived = true
+        guard let m = visiting else { return }
+        let place = controller.sourceIsReflowable ? m.offset : nil
+        controller.jump(page: m.page, offset: place)
+        controller.flash(m.range, page: place.map { controller.page(forOffset: $0) } ?? m.page)
+    }
+
     private func end() {
         savePosition(stopClock: true)
         autoReader.stop()
@@ -565,6 +584,10 @@ struct ReaderView: View {
         controller.onTurnBegan = { settings.tap() }
         controller.onTurnCommitted = { settings.pageTurned() }
         controller.onBlocked = { settings.thud() }
+        controller.onPastEnd = {
+            guard !comparisonMode, !showFinished, !ScreenshotMode.isActive else { return }
+            withAnimation(.easeOut(duration: 0.25)) { showFinished = true }
+        }
         controller.onMarkTapped = { id in
             settings.tap()
             sheet = .mark(id, writing: false)
@@ -601,6 +624,7 @@ struct ReaderView: View {
     private func celebrate() {
         guard !ScreenshotMode.isActive, !comparisonMode else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+            guard !showFinished else { return }
             settings.thud()
             withAnimation(.easeOut(duration: 0.25)) { showFinished = true }
         }
@@ -717,6 +741,10 @@ struct ReaderView: View {
             if controller.isLoading || controller.source == nil {
                 if attempt < 12 { runDemo(attempt: attempt + 1) }
                 return
+            }
+            for m in live.highlights ?? [] {
+                guard let r = controller.source?.search(m.text).first?.range else { continue }
+                library.changeHighlight(book, id: m.id) { $0.offset = r.location; $0.length = r.length }
             }
             switch target {
             case "slide": controller.freezeDemoSlide()

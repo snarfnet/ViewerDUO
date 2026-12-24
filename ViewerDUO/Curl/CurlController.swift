@@ -58,6 +58,8 @@ final class CurlController: ObservableObject {
     var onTurnBegan: (() -> Void)?
     var onTurnCommitted: (() -> Void)?
     var onBlocked: (() -> Void)?
+    /// A turn past the last page was tried.
+    var onPastEnd: (() -> Void)?
     /// A marked passage was tapped.
     var onMarkTapped: ((UUID) -> Void)?
     var onCommand: ((ReaderCommand) -> Void)?
@@ -409,7 +411,7 @@ final class CurlController: ObservableObject {
         if slideMode {
             guard !slideDragging else { return false }
             guard direction > 0 ? engine.canGoForward : engine.canGoBackward else {
-                onBlocked?()
+                blocked(direction)
                 return false
             }
             isTurning = true
@@ -423,8 +425,13 @@ final class CurlController: ObservableObject {
             startAnimating()
             return true
         }
-        onBlocked?()
+        blocked(direction)
         return false
+    }
+
+    private func blocked(_ direction: Int) {
+        onBlocked?()
+        if direction > 0 { onPastEnd?() }
     }
 
     private func turnQueued() -> Bool {
@@ -456,7 +463,8 @@ final class CurlController: ObservableObject {
             return true
         }
         guard !isLoading, !engine.isTurning, let dir = engine.directionForTouch(at: screen) else {
-            if !isLoading && !engine.isTurning { onBlocked?() }
+            // Whichever way is still open was not the one asked for.
+            if !isLoading && !engine.isTurning { blocked(engine.canGoForward ? -1 : 1) }
             return false
         }
         if engine.beginTurn(direction: dir, at: screen) {
@@ -490,8 +498,8 @@ final class CurlController: ObservableObject {
             var step = 0
             if vx < -380 || (vx < 380 && slideOffset < -span * 0.22) { step = 1 }
             if vx > 380 || (vx > -380 && slideOffset > span * 0.22) { step = -1 }
-            if step > 0 && !engine.canGoForward { step = 0; onBlocked?() }
-            if step < 0 && !engine.canGoBackward { step = 0; onBlocked?() }
+            if step > 0 && !engine.canGoForward { step = 0; blocked(1) }
+            if step < 0 && !engine.canGoBackward { step = 0; blocked(-1) }
             if step != 0 { onTurnBegan?() }
             animateSlide(step: step)
             return
@@ -636,6 +644,7 @@ final class CurlController: ObservableObject {
         onTurnBegan = nil
         onTurnCommitted = nil
         onBlocked = nil
+        onPastEnd = nil
         onMarkTapped = nil
         onCommand = nil
         onPageTurned = nil

@@ -89,6 +89,10 @@ struct FinishedSeal: View {
 struct FinishedCard: View {
     let desk: DeskStyle
     let book: Book
+    /// The volume after this one.
+    let next: Book?
+    let coverVersion: Int
+    let onNext: (Book) -> Void
     let onShelf: () -> Void
     let onClose: () -> Void
     @State private var pressed = false
@@ -122,9 +126,10 @@ struct FinishedCard: View {
                         }
                     }
                 }
+                if let next { nextVolume(next) }
                 HStack(spacing: 10) {
                     button(L10n.t("余韻にひたる", "Stay here"), filled: false, onClose)
-                    button(L10n.t("本棚へ", "To the shelf"), filled: true, onShelf)
+                    button(L10n.t("本棚へ", "To the shelf"), filled: next == nil, onShelf)
                 }
             }
             .padding(26)
@@ -134,6 +139,27 @@ struct FinishedCard: View {
         }
         .onAppear { pressed = true }
         .accessibilityAddTraits(.isModal)
+    }
+
+    private func nextVolume(_ next: Book) -> some View {
+        Button { onNext(next) } label: {
+            HStack(spacing: 14) {
+                CoverImage(book: next, version: coverVersion)
+                    .frame(width: 46, height: 65)
+                    .clipShape(RoundedRectangle(cornerRadius: 3))
+                    .shadow(color: .black.opacity(0.35), radius: 4, y: 2)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(L10n.t("つづけて読む", "Read on")).font(DuoFont.caption(12)).opacity(0.8)
+                    Text(next.title).font(DuoFont.title(15)).lineLimit(2).multilineTextAlignment(.leading)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "arrow.right").font(.system(size: 15, weight: .semibold))
+            }
+            .foregroundStyle(desk.onAccent)
+            .padding(12)
+            .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(desk.accent))
+        }
+        .buttonStyle(PressableStyle(scale: 0.97))
     }
 
     private func button(_ title: String, filled: Bool, _ action: @escaping () -> Void) -> some View {

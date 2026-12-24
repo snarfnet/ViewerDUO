@@ -65,9 +65,9 @@ final class AmbientPlayer: ObservableObject {
             start(buffer)
             return
         }
-        DispatchQueue.global(qos: .userInitiated).async {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let buffer = Self.buffer(from: AmbientSynth.make(s))
-            DispatchQueue.main.async { [weak self] in
+            DispatchQueue.main.async {
                 guard let self, let buffer else { return }
                 self.buffers[s] = buffer
                 // Another sound may have been picked, or none, while this one was being made.
