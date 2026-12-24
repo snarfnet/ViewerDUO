@@ -268,7 +268,7 @@ struct ReaderView: View {
         if showFinished {
             FinishedCard(desk: desk, book: live, next: onNext == nil ? nil : ShelfItem.next(after: live, in: library.books), coverVersion: library.coverVersion, owned: library.origins,
                          onNext: { savePosition(); onNext?($0) }, onFetch: fetch, onShelf: close) { withAnimation { showFinished = false } }
-                .classicTrouble(ClassicsRoom.shared)
+                .classicDoor(ClassicsRoom.shared)
                 .transition(.opacity)
                 .zIndex(10)
         }

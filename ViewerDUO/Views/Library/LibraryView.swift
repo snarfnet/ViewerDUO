@@ -172,7 +172,7 @@ struct LibraryView: View {
             library.externalImportFailed = false
             importFailed = true
         }
-        .classicTrouble(room, when: classics == nil)
+        .classicDoor(room, when: classics == nil && opened == nil)
         .alert(L10n.importFailed, isPresented: $importFailed) {
             Button(L10n.ok, role: .cancel) {}
         } message: {

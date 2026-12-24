@@ -9,6 +9,15 @@ final class ClassicsRoom: ObservableObject {
     @Published private(set) var fetching: Set<String> = []
     @Published var trouble: ClassicFetcher.Trouble?
     @Published private(set) var catalogue: ClassicCatalogue?
+    /// A book that its publisher hands over on a page of its own.
+    @Published private(set) var handover: Handover?
+
+    struct Handover: Identifiable {
+        let work: Classic
+        fileprivate let answer: CheckedContinuation<ClassicFetcher.File, Error>
+        var id: String { work.id }
+    }
+
     private var loading: Task<ClassicCatalogue, Never>?
     private var hands: [Classic.Home: (day: Int, cards: [Opening])] = [:]
 
@@ -67,13 +76,27 @@ final class ClassicsRoom: ObservableObject {
         guard fetching.insert(work.id).inserted else { return nil }
         defer { fetching.remove(work.id) }
         do {
-            let file = try await ClassicFetcher.fetch(work)
+            let file = try await work.home == .standard ? call(for: work) : ClassicFetcher.fetch(work)
             guard let b = await library.shelve(work, file) else { throw ClassicFetcher.Trouble.missing }
             return b
+        } catch is CancellationError {
+            return nil
         } catch {
             trouble = error as? ClassicFetcher.Trouble ?? .missing
             return nil
         }
+    }
+
+    private func call(for work: Classic) async throws -> ClassicFetcher.File {
+        finish(nil)
+        return try await withCheckedThrowingContinuation { handover = Handover(work: work, answer: $0) }
+    }
+
+    /// The book has been handed over, or the page has been closed without it.
+    func finish(_ file: ClassicFetcher.File?) {
+        guard let h = handover else { return }
+        handover = nil
+        if let file { h.answer.resume(returning: file) } else { h.answer.resume(throwing: CancellationError()) }
     }
 }
 
@@ -87,13 +110,14 @@ extension ClassicFetcher.Trouble {
 }
 
 extension View {
-    /// Says so when a work could not be fetched.
-    func classicTrouble(_ room: ClassicsRoom, when showing: Bool = true) -> some View {
+    /// Shows the page of a publisher who hands a book over, and says so when a work could not be fetched.
+    func classicDoor(_ room: ClassicsRoom, when showing: Bool = true) -> some View {
         alert(L10n.t("本を取りに行けませんでした", "Could not fetch the book"), isPresented: Binding(get: { showing && room.trouble != nil }, set: { if !$0 { room.trouble = nil } })) {
             Button(L10n.ok, role: .cancel) {}
         } message: {
             Text(room.trouble?.words ?? "")
         }
+        .sheet(item: Binding(get: { showing ? room.handover : nil }, set: { if $0 == nil { room.finish(nil) } })) { HandoverView(work: $0.work) }
     }
 }
 

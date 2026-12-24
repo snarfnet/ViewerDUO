@@ -67,7 +67,7 @@ struct ClassicsView: View {
         }
         .tint(desk.accent)
         .preferredColorScheme(desk.isDark ? .dark : .light)
-        .classicTrouble(room)
+        .classicDoor(room)
         .onAppear { room.load() }
         .onChange(of: home) { length = 0 }
         .task(id: Question(words: query.trimmingCharacters(in: .whitespaces), home: home, ready: room.catalogue != nil)) { await search() }
@@ -273,8 +273,8 @@ struct ClassicsView: View {
             Text(home == .aozora
                  ? L10n.t("青空文庫のファイルを利用しています。入力や校正をされた方々のお名前は、各作品の最後のページにあります。Viewer DUO は青空文庫の公式アプリではありません。",
                           "Texts from Aozora Bunko. The volunteers who typed and proofread them are named on the last page of every work. Viewer DUO is not affiliated with Aozora Bunko.")
-                 : L10n.t("Standard Ebooks の電子書籍を利用しています。Viewer DUO は Standard Ebooks の公式アプリではありません。",
-                          "Books from Standard Ebooks, made with care by volunteers. Viewer DUO is not affiliated with Standard Ebooks."))
+                 : L10n.t("Standard Ebooks の電子書籍です。ボランティアの手と寄付でつくられ、Standard Ebooks の配布ページから届きます。Viewer DUO は公式アプリではありません。",
+                          "Books from Standard Ebooks, made by volunteers and paid for by donations. They are handed over on the publisher's own page. Viewer DUO is not affiliated with Standard Ebooks."))
                 .font(DuoFont.body(11.5)).foregroundStyle(desk.ink.opacity(0.72)).multilineTextAlignment(.center)
             if let url = URL(string: home == .aozora ? "https://www.aozora.gr.jp/" : "https://standardebooks.org/") {
                 Link(url.host() ?? "", destination: url).font(DuoFont.caption(12))

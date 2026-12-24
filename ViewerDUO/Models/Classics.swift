@@ -57,7 +57,7 @@ struct Classic: Identifiable, Hashable {
     /// Time to read it, at a usual pace.
     var minutes: Int { length == 0 ? 0 : max(1, Int((Double(length) * 100 / (home == .aozora ? 550 : 240)).rounded())) }
 
-    /// Every address the file can be fetched from, the best one first.
+    /// Every address the file can be fetched from, the best one first; for Standard Ebooks the page that hands it over.
     var addresses: [URL] {
         switch home {
         case .aozora:
@@ -66,7 +66,7 @@ struct Classic: Identifiable, Hashable {
             return ["https://www.aozora.gr.jp/cards/\(folder)/files/\(file).zip",
                     "https://raw.githubusercontent.com/aozorahack/aozorabunko_text/master/cards/\(folder)/files/\(file)/\(file).txt"].compactMap(URL.init(string:))
         case .standard:
-            return ["https://standardebooks.org/ebooks/\(path)/downloads/\(path.replacingOccurrences(of: "/", with: "_")).epub?source=download"].compactMap(URL.init(string:))
+            return ["https://standardebooks.org/ebooks/\(path)/downloads/\(path.replacingOccurrences(of: "/", with: "_")).epub"].compactMap(URL.init(string:))
         }
     }
 

@@ -12,6 +12,7 @@ enum ClassicFetcher {
         let ext: String
     }
 
+    /// For Aozora Bunko, which offers plain files. Standard Ebooks hands its books over in person.
     static func fetch(_ work: Classic) async throws -> File {
         for address in work.addresses {
             do {

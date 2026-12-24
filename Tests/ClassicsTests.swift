@@ -78,7 +78,7 @@ func testClassics() {
     check(Classic(home: .aozora, path: "1/2_ruby", title: "名", subtitle: "――１２の話――", author: "").part == nil, "a subtitle is no part")
     let e = Classic(home: .standard, path: "jane-austen/emma", title: "Emma", author: "Jane Austen", length: 1600)
     check(e.id == "standard:jane-austen/emma" && e.minutes == 667, "an English work")
-    check(e.addresses.first?.absoluteString == "https://standardebooks.org/ebooks/jane-austen/emma/downloads/jane-austen_emma.epub?source=download", "address of an English book")
+    check(e.addresses.first?.absoluteString == "https://standardebooks.org/ebooks/jane-austen/emma/downloads/jane-austen_emma.epub", "address of an English book")
     check(ClassicCatalogue.fold("ドグラ・マグラ　Ｋの『昇天』 學") == "どぐらまぐらkの昇天学", "letters are compared by what they mean")
     for (home, works) in [(Classic.Home.aozora, openings), (.standard, english)] {
         let times = ClassicTime.all(home)
