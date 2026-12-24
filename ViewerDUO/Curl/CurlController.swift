@@ -432,7 +432,9 @@ final class CurlController: ObservableObject {
     /// Does what the book beside this one just did.
     func follow(_ move: Move) {
         switch move {
-        case .turn(let direction): _ = turn(direction: direction, following: true)
+        case .turn(let direction):
+            onTouchTurn?()
+            _ = turn(direction: direction, following: true)
         case .jump(let pages): goTo(page: page + pages)
         }
     }

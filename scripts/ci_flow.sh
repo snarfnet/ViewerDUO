@@ -13,7 +13,7 @@ STATUS=0
 xcodebuild test -project ViewerDUO.xcodeproj -scheme Flow -destination "id=$DEVICE" -derivedDataPath build -resultBundlePath build/flow.xcresult \
   -test-timeouts-enabled YES -maximum-test-execution-time-allowance 240 \
   CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= "$@" > flow.log 2>&1 || STATUS=$?
-grep -E "error:|Test Case|^AUDIT|Executed [0-9]" flow.log | grep -v "/SourcePackages/" | sort -u -s -k1,1000 | cut -c1-400 || true
+grep -E "error:|Test Case|^AUDIT|^STUCK|Executed [0-9]" flow.log | grep -v "/SourcePackages/" | sort -u -s -k1,1000 | cut -c1-400 || true
 if [ "$STATUS" != 0 ]; then tail -40 flow.log | cut -c1-400; fi
 for R in $(ls -t ~/Library/Logs/DiagnosticReports/ViewerDUO*.ips 2>/dev/null | head -2); do head -c 6000 "$R"; echo; done
 

@@ -32,6 +32,7 @@ final class FlowTests: XCTestCase {
         }
         if done() { return }
         snap("stuck")
+        for b in app.buttons.allElementsBoundByIndex.prefix(60) { print("STUCK \(b.label) \(b.frame) \(b.isHittable ? "" : "covered")") }
         XCTFail("waited \(Int(seconds)) s for: \(what)")
     }
 
@@ -64,22 +65,29 @@ final class FlowTests: XCTestCase {
         wait("the controls") { button("ライブラリへ戻る").isHittable }
     }
 
-    private func close() {
-        if !button("ライブラリへ戻る").isHittable { at(0.5, 0.5).tap() }
+    /// A tap in the middle of the page brings the controls; if words are selected, a first one lets go of them.
+    private func showControls() {
+        for _ in 0..<2 where !button("ライブラリへ戻る").isHittable {
+            at(0.5, 0.86).tap()
+            RunLoop.current.run(until: Date().addingTimeInterval(1))
+        }
         wait("the controls") { button("ライブラリへ戻る").isHittable }
+    }
+
+    private func close() {
+        showControls()
         tap("ライブラリへ戻る")
         wait("the shelf") { button("本を追加").isHittable && !paper.exists }
     }
 
     private func go(to chapter: String) {
-        if !button("目次").isHittable { at(0.5, 0.5).tap() }
-        wait("the controls") { button("目次").isHittable }
+        showControls()
         tap("目次")
         let row = button(chapter)
         XCTAssertTrue(row.waitForExistence(timeout: 6), "no chapter \(chapter) in the list")
         snap("contents")
         row.tap()
-        wait("the list to close") { !row.exists }
+        wait("the list to close") { !button("完了").exists }
     }
 
     // MARK: - Reading
@@ -164,8 +172,7 @@ final class FlowTests: XCTestCase {
         }
         wait("the panel to go") { !button("文字を大きく").exists }
 
-        if !button("検索").isHittable { at(0.5, 0.5).tap() }
-        wait("the controls") { button("検索").isHittable }
+        showControls()
         tap("検索")
         let field = app.textFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 6), "no search field")
@@ -204,9 +211,11 @@ final class FlowTests: XCTestCase {
         book(story).press(forDuration: 1.1)
         snap("menu")
         tap("お気に入り")
-        wait("the filter for favorites") { button("お気に入り 1").isHittable }
-        tap("お気に入り 1")
+        let favorites = app.buttons.matching(NSPredicate(format: "label ENDSWITH %@", "お気に入り 1")).firstMatch
+        wait("the filter for favorites") { favorites.exists }
+        favorites.tap()
         wait("only the favorite") { book(story).exists && !book(guide).exists }
+        snap("favorites")
         tap("すべて")
 
         tap("読書の記録")
@@ -236,6 +245,7 @@ final class FlowTests: XCTestCase {
         tap("2冊をいっしょにめくる")
         first.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.5)).tap()
         wait("both books to turn") { place(first).page == a + 1 && place(second).page == b + 1 }
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
         snap("together")
     }
 

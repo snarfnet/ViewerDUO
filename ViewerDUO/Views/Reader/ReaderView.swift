@@ -129,8 +129,8 @@ struct ReaderView: View {
         PageCurlView(controller: controller)
             .overlay { PageInkOverlay(ink: controller.ink, controller: controller, desk: desk, actions: inkActions) }
             .padding(.horizontal, 4)
-            .padding(.top, comparisonMode && chrome ? 64 : 6)
-            .padding(.bottom, comparisonMode && chrome ? 108 : 6)
+            .padding(.vertical, 6)
+            .modifier(StepBack(on: comparisonMode && chrome, top: 64, bottom: 108))
             .overlay { light }
     }
 
@@ -592,7 +592,7 @@ struct ReaderView: View {
 
     private func wire() {
         controller.onCenterTap = { chrome.toggle() }
-        controller.onTouchTurn = { if chrome, !comparisonMode { chrome = false } }
+        controller.onTouchTurn = { if chrome { chrome = false } }
         controller.onTurnBegan = { settings.tap() }
         controller.onTurnCommitted = { settings.pageTurned() }
         controller.onBlocked = { settings.thud() }
@@ -663,6 +663,8 @@ struct ReaderView: View {
         style.title = live.title
         style.trimMargins = live.trimMargins ?? false
         style.rightToLeft = rtl
+        // Half a screen is a small page, and small pages are set in smaller type.
+        if comparisonMode { style.fontSize = max(11, style.fontSize * 0.86) }
         return Look(layout: layout, rtl: rtl, style: style, coverAlone: settings.coverAlone, stack: settings.pageStack,
                     softness: settings.curlSoftness, slide: slide, taps: settings.tapMode)
     }
@@ -760,10 +762,14 @@ struct ReaderView: View {
                 guard let r = controller.source?.search(m.text).first?.range else { continue }
                 library.changeHighlight(book, id: m.id) { $0.offset = r.location; $0.length = r.length }
             }
+            // Open where the marked passages are, not at the title page.
+            if ["quiet", "select", "speak", "finished"].contains(target), let mark = live.highlights?.first {
+                controller.goTo(offset: mark.offset)
+            }
             switch target {
             case "slide": controller.freezeDemoSlide()
             case "reader": controller.freezeDemoCurl()
-            case "quiet", "spread", "pdf": chrome = false
+            case "quiet", "title", "spread", "pdf": chrome = false
             case "look", "pictures": sheet = .look
             case "listen": sheet = .listen
             case "chapters": sheet = .contents(.chapters)
@@ -771,7 +777,6 @@ struct ReaderView: View {
             case "marks": sheet = .contents(.marks)
             case "guide": showGuide = true
             case "finished": showFinished = true
-            case "scrub": dragged = nil
             case "card": sheet = .card(live.highlights?.first?.quote ?? live.title)
             case "select":
                 chrome = false
@@ -810,6 +815,22 @@ final class ReadingClock {
     func pageTurned() -> Double {
         defer { if since != nil { pageSince = Date() } }
         return pageSince.map { max(0, Date().timeIntervalSince($0)) } ?? 0
+    }
+}
+
+/// Makes room for the bars of a small pane without dividing the book anew: the page as it is moves back a little.
+private struct StepBack: ViewModifier {
+    let on: Bool
+    let top, bottom: CGFloat
+
+    func body(content: Content) -> some View {
+        GeometryReader { geo in
+            let h = max(1, geo.size.height)
+            content
+                .scaleEffect(on ? max(0.4, (h - top - bottom) / h) : 1)
+                .offset(y: on ? (top - bottom) / 2 : 0)
+                .animation(.spring(response: 0.34, dampingFraction: 0.88), value: on)
+        }
     }
 }
 
