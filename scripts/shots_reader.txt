@@ -8,6 +8,11 @@ hand
 hand_rtl
 hand_night -screenshot hand -paper night -desk slate
 hand_ivory -screenshot hand_rtl -desk ivory -paper white
+hand_comes -screenshot hand -moment 0.04
+hand_lets_go -screenshot hand -moment 0.21
+hand_lifted -screenshot hand -moment 0.3
+hand_leaves -screenshot hand -moment 0.42
+hand_rtl_lifted -screenshot hand_rtl -moment 0.3
 select
 look
 listen

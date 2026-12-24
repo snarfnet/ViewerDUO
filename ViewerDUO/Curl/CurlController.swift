@@ -1057,25 +1057,34 @@ final class CurlController: ObservableObject {
         requestDraw()
     }
 
-    /// Screenshot mode: the hand with the page it is turning.
-    func freezeDemoHand(attempt: Int = 0) {
-        if attempt == 0 {
-            guard !isLoading, !slideMode, engine.canGoForward, engine.autoTurn(direction: 1, now: 0) else { return }
-            // A sixth of the time, and the page is nearly half way: it sets out fast.
-            engine.tick(now: 0.62 * 0.16)
-            isTurning = true
-            requestDraw()
+    /// Screenshot mode: the hand with the page it is turning, as they are a moment into the turn.
+    func freezeDemoHand() {
+        guard !isLoading, !slideMode, engine.canGoForward, engine.autoTurn(direction: 1, now: 0), let turn = engine.turn else { return }
+        // A sixth of the time, and the page is nearly half way: it sets out fast. Never as far as the end of the turn,
+        // which is not for this to finish.
+        let moment = min(ScreenshotMode.moment ?? 0.62 * 0.16, 0.58)
+        // Gone through as the screen would show it, a hundred and twenty looks a second: the hand is where it would be.
+        var hand = TurningHand(turn: turn, layout: engine.layout, now: 0)
+        var now = 0.0, pose: HandPose?
+        while now < moment {
+            now = min(moment, now + 1.0 / 120)
+            engine.tick(now: now)
+            pose = hand.pose(turn: engine.turn, curl: engine.curl(), now: now)
         }
-        guard let t = engine.turn else { return }
+        isTurning = true
+        requestDraw()
+        showDemoHand(pose, attempt: 0)
+    }
+
+    private func showDemoHand(_ pose: HandPose?, attempt: Int) {
         let dim = style.paper.isDark
         guard HandArt.shared.pictures(dim: dim) != nil else {
             // Its pictures are still being read.
             HandArt.shared.prepare(dim: dim)
-            if attempt < 24 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in self?.freezeDemoHand(attempt: attempt + 1) } }
+            if attempt < 24 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in self?.showDemoHand(pose, attempt: attempt + 1) } }
             return
         }
-        var h = TurningHand(turn: t, layout: engine.layout, now: -1)
-        onHand?(h.pose(turn: t, curl: engine.curl(), now: 0))
+        onHand?(pose)
     }
 
     /// Screenshot mode: a page in the air, on its way through the book.

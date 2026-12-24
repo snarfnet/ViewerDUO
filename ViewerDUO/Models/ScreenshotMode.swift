@@ -7,6 +7,8 @@ enum ScreenshotMode {
     /// Desk and paper other than the usual ones, by their ids.
     static let desk: String? = value(after: "-desk")
     static let paper: String? = value(after: "-paper")
+    /// How many seconds into the turn the hand and its page are shown ("-screenshot hand").
+    static let moment: Double? = value(after: "-moment").flatMap { Double($0) }
     static var isActive: Bool { target != nil }
 
     private static func value(after name: String) -> String? {
