@@ -18,6 +18,8 @@ print("Old library and new settings round trip passed")
 
 try testBookModel(old)
 testReadingLog()
+testPainting()
+testSeries()
 testTextMap()
 testMarkup()
 testPlainText()

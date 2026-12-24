@@ -86,6 +86,88 @@ struct Highlight: Codable, Identifiable, Hashable {
     }
 
     var range: NSRange { NSRange(location: offset, length: length) }
+
+    /// The words as they are shown, copied and shared. `text` itself stays as it was on the page, character for character.
+    var quote: String { Self.tidy(text) }
+}
+
+extension Highlight {
+    /// Takes out picture placeholders and the line breaks a PDF has at the end of every line.
+    static func tidy(_ raw: String) -> String {
+        let lines = raw.replacingOccurrences(of: "\u{FFFC}", with: "").components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        var out = ""
+        for line in lines {
+            guard let last = out.last, let first = line.first else { out += line; continue }
+            if "。．.！？!?」』）)”\"…―".contains(last) {
+                out += "\n"                         // a sentence ended here: most likely a paragraph
+            } else if last == "-", first.isLowercase {
+                out.removeLast()                    // a word divided at the end of the line
+            } else if last.isASCII && first.isASCII {
+                out += " "
+            }
+            out += line
+        }
+        return out
+    }
+
+    private func cut(from a: Int, to b: Int) -> Highlight? {
+        guard a < b else { return nil }
+        var h = self
+        h.offset = a
+        h.length = b - a
+        let ns = text as NSString
+        if ns.length == length { h.text = ns.substring(with: NSRange(location: a - offset, length: b - a)) }
+        return h
+    }
+
+    /// The marks of a book after a new one has been drawn, and the one that now covers the chosen words. Ink replaces
+    /// what lies under it, strokes of one colour grow together, what sticks out stays, and no note is lost.
+    /// `byPage`: offsets start again on every page (PDF) instead of running through the book.
+    static func painting(_ new: Highlight, over marks: [Highlight], byPage: Bool) -> (marks: [Highlight], id: UUID) {
+        let lo = new.offset, hi = new.offset + new.length
+        func touches(_ old: Highlight) -> Bool {
+            (!byPage || old.page == new.page) && old.offset < hi && old.offset + old.length > lo
+        }
+        if let same = marks.first(where: { touches($0) && $0.ink == new.ink && $0.offset <= lo && $0.offset + $0.length >= hi }) {
+            return (marks, same.id)
+        }
+        var mark = new
+        var out: [Highlight] = []
+        for old in marks {
+            guard touches(old) else { out.append(old); continue }
+            let before = old.cut(from: old.offset, to: lo), after = old.cut(from: hi, to: old.offset + old.length)
+            if old.ink == new.ink || (before == nil && after == nil) {
+                if old.ink == new.ink {
+                    if let before {
+                        mark.text = before.text + mark.text
+                        mark.offset = before.offset
+                        mark.length += before.length
+                        mark.page = min(mark.page, before.page)
+                    }
+                    if let after {
+                        mark.text += after.text
+                        mark.length += after.length
+                    }
+                }
+                let notes = [mark.note, old.note].compactMap { $0 }.filter { !$0.isEmpty }
+                mark.note = notes.isEmpty ? nil : notes.joined(separator: "\n")
+                continue
+            }
+            if let before { out.append(before) }
+            if var after {
+                // Cut in two: the second half is a mark of its own, the note stays with the first.
+                if before != nil {
+                    after.id = UUID()
+                    after.note = nil
+                }
+                out.append(after)
+            }
+        }
+        out.append(mark)
+        out.sort { byPage && $0.page != $1.page ? $0.page < $1.page : $0.offset < $1.offset }
+        return (out, mark.id)
+    }
 }
 
 struct Book: Identifiable, Codable, Equatable, Hashable {
