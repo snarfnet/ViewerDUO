@@ -1,6 +1,6 @@
 #!/bin/bash
 # Makes the Xcode project. XcodeGen comes from its release page in one fixed version, because Homebrew takes minutes
-# on machines it has no ready-made package for. Arguments go to "xcodegen generate".
+# on machines it has no ready-made package for. Arguments go to "xcodegen generate". Also sees that the shaders can be built.
 set -euo pipefail
 VERSION=2.49.1
 SUM=85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b
@@ -12,3 +12,9 @@ if [ ! -x "$PLACE/xcodegen/bin/xcodegen" ]; then
   unzip -q -o /tmp/xcodegen.zip -d "$PLACE"
 fi
 "$PLACE/xcodegen/bin/xcodegen" generate "$@"
+# The compiler for the page's shaders is a download of its own since Xcode 26, and now and then a machine comes without it.
+if ! xcrun metal --version > /dev/null 2>&1; then
+  echo "no Metal toolchain on this machine, fetching it"
+  xcodebuild -downloadComponent MetalToolchain
+  xcrun metal --version
+fi
