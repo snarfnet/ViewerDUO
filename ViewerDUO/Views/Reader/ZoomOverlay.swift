@@ -131,6 +131,12 @@ struct ZoomableImage: UIViewRepresentable {
             self.onTap = onTap
         }
         func viewForZooming(in scrollView: UIScrollView) -> UIView? { imageView }
+        func scrollViewDidEndZooming(_ sv: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
+            // The device was turned while the picture was enlarged, and the picture kept the size of the screen as it was.
+            guard scale <= 1.001, let iv = imageView, iv.frame.size != sv.bounds.size else { return }
+            iv.frame = CGRect(origin: .zero, size: sv.bounds.size)
+            sv.contentSize = sv.bounds.size
+        }
         @objc func tapped() {
             if words.selecting { words.layer?.resetTextSelection() } else { onTap() }
         }
