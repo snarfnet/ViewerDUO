@@ -139,9 +139,7 @@ private struct ShelfSlot: View {
         .buttonStyle(PressableStyle(scale: 0.96))
         .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 4))
         .contextMenu { menu }
-        .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken)
-        .accessibilityAddTraits(.isButton)
     }
 
     private func single(_ book: Book, in room: CGSize) -> some View {

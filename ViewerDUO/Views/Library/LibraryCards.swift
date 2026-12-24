@@ -41,9 +41,7 @@ struct ContinueCard: View {
             }
         }
         .buttonStyle(PressableStyle(scale: 0.98))
-        .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(L10n.continueReading), \(book.title)")
-        .accessibilityAddTraits(.isButton)
     }
 
     private var words: some View {
@@ -124,9 +122,7 @@ struct TodayCard: View {
             .deskGlass(desk, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
         }
         .buttonStyle(PressableStyle(scale: 0.98))
-        .accessibilityElement(children: .ignore)
         .accessibilityLabel(L10n.t("読書の記録。今日\(Int(today / 60))分、目標\(goal)分", "Reading journal. \(Int(today / 60)) of \(goal) minutes today"))
-        .accessibilityAddTraits(.isButton)
     }
 }
 
