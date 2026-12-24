@@ -132,7 +132,7 @@ struct CoverSheet: View {
             ZStack(alignment: .bottom) {
                 Color.clear
                 BookFace(book: b, image: image, rtl: rtl, size: size)
-                    .id(image.map(ObjectIdentifier.init))
+                    .id(image.map { ObjectIdentifier($0) })
                     .transition(.opacity)
                     .shadow(color: .black.opacity(0.5), radius: 10, x: rtl ? -5 : 5, y: 4)
                 if loading { ProgressView().controlSize(.large).tint(.white).frame(maxHeight: .infinity) }
