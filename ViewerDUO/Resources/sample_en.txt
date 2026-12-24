@@ -20,7 +20,7 @@ Pick a colour to mark them. There are four markers and a pen line, and a new col
 
 The tools also look words up, translate them, find them elsewhere in the book, or read aloud from there. Choose Card to turn a passage into a picture worth sending to a friend.
 
-On a drawing or a comic, touch and hold to get a magnifying glass. Spread two fingers to enlarge the whole page.
+On a drawing or a comic, touch and hold to get a magnifying glass. Spread two fingers to enlarge the whole page. Words inside a scan or a comic can be selected there, too: tap Select words (on recent devices).
 
 Chapter 3 Finding your way
 

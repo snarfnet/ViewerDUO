@@ -13,6 +13,7 @@ Realistic page-curl book viewer for iPhone, iPad and iPhone Duo. Japanese / Engl
 
 **Reading**
 - Select words on the page: five markers, notes, quote cards, dictionary, translation
+- Words inside scans and comics can be selected in the enlarged page (Live Text)
 - Scrubber with previews, all pages at a glance, a way back after every jump, full-text search
 - Read aloud with the sentence marked (goes on with the screen off), hands-free turning, sleep timer, background sounds
 - Two books side by side, turning together
