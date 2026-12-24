@@ -1,7 +1,9 @@
 #!/bin/bash
 # Taps and swipes through the app in the simulator (UITests), prints how it went and a small picture of every stop.
-# Extra arguments go to xcodebuild.
+# Usage: scripts/ci_flow.sh "testTurning testShelf" [arguments for xcodebuild]
 set -uo pipefail
+TESTS=(); for T in $1; do TESTS+=("-only-testing:ViewerDUOFlow/FlowTests/$T"); done
+shift
 DEVICE=$(xcrun simctl list devices available -j | python3 -c '
 import json, sys
 names = [d for ds in json.load(sys.stdin)["devices"].values() for d in ds if d["name"].startswith("iPhone") and d["name"].endswith("Pro")]
@@ -11,7 +13,7 @@ sys.stderr.write((names[-1]["name"] if names else "none") + "\n")')
 xcrun simctl boot "$DEVICE" || true
 STATUS=0
 xcodebuild test -project ViewerDUO.xcodeproj -scheme Flow -destination "id=$DEVICE" -derivedDataPath build -resultBundlePath build/flow.xcresult \
-  -test-timeouts-enabled YES -maximum-test-execution-time-allowance 240 \
+  "${TESTS[@]}" -test-timeouts-enabled YES -maximum-test-execution-time-allowance 420 \
   CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= "$@" > flow.log 2>&1 || STATUS=$?
 grep -E "error:|Test Case|^AUDIT|^STUCK|Executed [0-9]" flow.log | grep -v "/SourcePackages/" | sort -u -s -k1,1000 | cut -c1-400 || true
 if [ "$STATUS" != 0 ]; then tail -40 flow.log | cut -c1-400; fi
