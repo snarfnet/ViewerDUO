@@ -47,7 +47,7 @@ final class FlowTests: XCTestCase {
         b.tap()
     }
 
-    private var pages: XCUIElementQuery { app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "本のページ")) }
+    private var pages: XCUIElementQuery { app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["本のページ", "Book page"])) }
     private var paper: XCUIElement { pages.firstMatch }
 
     /// Page number and number of pages, as VoiceOver would read them.
@@ -100,6 +100,21 @@ final class FlowTests: XCTestCase {
         let page = place().page
         close()
         XCUIDevice.shared.press(.home)
+        chooseInIconMenu(guide)
+        wait("the book to open where it was left", 20) { paper.exists && place().page == page }
+        snap("straight_in")
+
+        // Once more with the app not running at all.
+        close()
+        XCUIDevice.shared.press(.home)
+        app.terminate()
+        chooseInIconMenu(guide)
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20), "the app did not start")
+        wait("the book to open from nothing", 40) { paper.exists && place().page == page }
+        snap("from_nothing")
+    }
+
+    private func chooseInIconMenu(_ words: String) {
         let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let icon = home.icons["Viewer DUO"].firstMatch
         XCTAssertTrue(icon.waitForExistence(timeout: 10), "no icon")
@@ -108,16 +123,14 @@ final class FlowTests: XCTestCase {
             RunLoop.current.run(until: Date().addingTimeInterval(1))
         }
         icon.press(forDuration: 1.5)
-        let item = home.buttons.matching(NSPredicate(format: "label CONTAINS %@", guide)).firstMatch
-        XCTAssertTrue(item.waitForExistence(timeout: 6), "the book is not in the icon's menu")
+        let item = home.buttons.matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 6), "“\(words)” is not in the icon's menu")
         stop += 1
         let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         picture.name = String(format: "%02d_icon_menu", stop)
         picture.lifetime = .keepAlways
         add(picture)
         item.tap()
-        wait("the book to open where it was left", 20) { paper.exists && place().page == page }
-        snap("straight_in")
     }
 
     // MARK: - Classics

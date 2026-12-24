@@ -78,7 +78,6 @@ final class Doorway: ObservableObject {
 /// SwiftUI does not hear of the icon's menu by itself.
 final class AppDoorman: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, configurationForConnecting session: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
-        if let item = options.shortcutItem { Doorway.shared.ask(item) }
         let scene = UISceneConfiguration(name: nil, sessionRole: session.role)
         scene.delegateClass = SceneDoorman.self
         return scene
@@ -86,6 +85,12 @@ final class AppDoorman: NSObject, UIApplicationDelegate {
 }
 
 final class SceneDoorman: NSObject, UIWindowSceneDelegate {
+    /// The app was not running.
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
+        if let item = options.shortcutItem { Doorway.shared.ask(item) }
+    }
+
+    /// It was waiting in the background.
     func windowScene(_ windowScene: UIWindowScene, performActionFor item: UIApplicationShortcutItem, completionHandler: @escaping (Bool) -> Void) {
         Doorway.shared.ask(item)
         completionHandler(true)
