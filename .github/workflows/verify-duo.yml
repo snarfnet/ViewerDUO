@@ -14,9 +14,19 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
+  # Every job builds for itself: waiting for a machine takes longer than compiling, so none waits for another job.
+  verify:
+    name: verify (${{ matrix.name }})
     runs-on: xcode-27
-    timeout-minutes: 20
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: iphone
+            kinds: iphone
+          - name: duo
+            kinds: duo ipad
     steps:
       - uses: actions/checkout@v4
       - run: sudo xcode-select -s /Applications/Xcode_27.1.app
@@ -26,34 +36,20 @@ jobs:
       - if: ${{ !cancelled() }}
         run: brew install xcodegen && xcodegen generate
       - name: Build
+        id: build
         if: ${{ !cancelled() }}
         run: scripts/ci_build.sh
-      - run: cd build/Build/Products/Debug-iphonesimulator && zip -qry "$GITHUB_WORKSPACE/app.zip" ViewerDUO.app
-      - uses: actions/upload-artifact@v4
-        with:
-          name: app
-          path: app.zip
-          retention-days: 3
-
-  shots:
-    needs: build
-    runs-on: xcode-27
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        kind: [iphone, ipad, duo]
-    steps:
-      - uses: actions/checkout@v4
-      - run: sudo xcode-select -s /Applications/Xcode_27.1.app
-      - uses: actions/download-artifact@v4
-        with:
-          name: app
-      - run: unzip -q app.zip
       - name: Screenshots
-        run: scripts/ci_shots.sh ${{ matrix.kind }} ViewerDUO.app "scripts/shots_${{ matrix.kind }}.txt"
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          STATUS=0
+          for KIND in ${{ matrix.kinds }}; do
+            scripts/ci_shots.sh $KIND build/Build/Products/Debug-iphonesimulator/ViewerDUO.app scripts/shots_$KIND.txt || STATUS=1
+          done
+          exit $STATUS
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: ${{ !cancelled() }}
         with:
-          name: shots-${{ matrix.kind }}
+          name: shots-${{ matrix.name }}
           path: shots
+          if-no-files-found: ignore

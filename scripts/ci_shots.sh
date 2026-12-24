@@ -8,7 +8,8 @@
 set -uo pipefail
 KIND=$1; APP=$2; LIST=$3
 BUNDLE=com.tokyonasu.ViewerDUO
-mkdir -p shots
+OUT=shots/$KIND
+mkdir -p "$OUT"
 
 DEVICE=$(xcrun simctl list devices available -j | python3 -c '
 import json, sys
@@ -55,13 +56,14 @@ while read -r SHOT ARGS <&3; do
     for R in $(ls -t ~/Library/Logs/DiagnosticReports/ViewerDUO*.ips 2>/dev/null | head -1); do head -c 6000 "$R"; echo; done
   fi
   if [ "$KIND" = duo ]; then
-    xcrun simctl io "$DEVICE" screenshot --display=3 "shots/${SHOT}_inner.png" && preview "shots/${SHOT}_inner.png" "${KIND}_${SHOT}_inner"
+    xcrun simctl io "$DEVICE" screenshot --display=3 "$OUT/${SHOT}_inner.png" && preview "$OUT/${SHOT}_inner.png" "${KIND}_${SHOT}_inner"
     if [ "${SHOT#library}" != "$SHOT" ]; then
-      xcrun simctl io "$DEVICE" screenshot --display=1 "shots/${SHOT}_outer.png" && preview "shots/${SHOT}_outer.png" "${KIND}_${SHOT}_outer"
+      xcrun simctl io "$DEVICE" screenshot --display=1 "$OUT/${SHOT}_outer.png" && preview "$OUT/${SHOT}_outer.png" "${KIND}_${SHOT}_outer"
     fi
   else
-    xcrun simctl io "$DEVICE" screenshot "shots/$SHOT.png" && preview "shots/$SHOT.png" "${KIND}_$SHOT"
+    xcrun simctl io "$DEVICE" screenshot "$OUT/$SHOT.png" && preview "$OUT/$SHOT.png" "${KIND}_$SHOT"
   fi
 done 3< "$LIST"
-ls -la shots
+ls -la "$OUT"
+xcrun simctl shutdown "$DEVICE" || true
 exit $MISSING
