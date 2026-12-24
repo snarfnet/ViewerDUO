@@ -35,6 +35,7 @@ enum ClassicFetcher {
     /// silent is given `patience` seconds; then the next is asked beside it, and the first book to arrive is taken:
     /// a reader should not look at a turning wheel for half a minute because one of two houses is slow today.
     static func fetch(from addresses: [URL], patience: Double, pause: Double, ask: @escaping @Sendable (URL) async -> Answer) async throws -> File {
+        lastTrouble = ""
         // A line that drops for a moment, on a train or between two networks, is worth one more round before giving up.
         for attempt in 0..<2 {
             try Task.checkCancellation()
@@ -92,7 +93,7 @@ enum ClassicFetcher {
                 }
             }
             group.cancelAll()
-            return .nothing(dropped: dropped, why: why)
+            return .nothing(dropped: dropped, why: addresses.isEmpty ? "no address" : why)
         }
     }
 
@@ -113,6 +114,9 @@ enum ClassicFetcher {
 
     /// Why the last work did not arrive, for whoever looks into it; readers are told in plain words.
     private(set) static var lastTrouble = ""
+
+    /// The book came, and then something else went wrong with it.
+    static func note(_ why: String) { lastTrouble = why }
 
     /// What has arrived, if it is a book at all and not a page that says something went wrong.
     static func file(from data: Data, of home: Classic.Home) -> File? {

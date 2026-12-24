@@ -130,7 +130,7 @@ final class FlowTests: XCTestCase {
         let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         // The icon is on one page of the Home screen, and there is another of it in the App Library. The one that can
         // be touched is the one to press; the first one found may be neither on the screen nor of any size.
-        let icons = home.icons.matching(NSPredicate(format: "label == %@", "Viewer DUO"))
+        let icons = home.icons.matching(NSPredicate(format: "label == %@ OR identifier == %@", "Viewer DUO", "Viewer DUO"))
         func inReach() -> XCUIElement? {
             for i in 0..<min(icons.count, 6) {
                 let icon = icons.element(boundBy: i)
@@ -139,7 +139,13 @@ final class FlowTests: XCTestCase {
             return nil
         }
         XCTAssertTrue(icons.firstMatch.waitForExistence(timeout: 10), "no icon")
-        var found = inReach()
+        // The Home screen is still on its way in when the button has only just been pressed.
+        var found: XCUIElement?
+        let settled = Date().addingTimeInterval(4)
+        while found == nil, Date() < settled {
+            found = inReach()
+            if found == nil { RunLoop.current.run(until: Date().addingTimeInterval(0.5)) }
+        }
         for turn in 0..<10 where found == nil {
             // Through the pages to the last, then all the way back.
             if turn < 4 { home.swipeLeft() } else { home.swipeRight() }
@@ -192,14 +198,23 @@ final class FlowTests: XCTestCase {
         wait("the page of the work") { button("本棚に置く").isHittable }
         snap("work")
         tap("本棚に置く")
-        // It arrives, or the reader is told that it did not; then this says what the network answered.
+        // It arrives, or the reader is told that it did not and to try again in a while, and does so: a simulator that
+        // has only just started may have no line yet. What the network answered each time is kept and printed.
         let told = app.alerts.firstMatch
-        wait("the work to be fetched", 150) { button("本棚にあります").exists || told.exists }
-        if told.exists {
+        var answers: [String] = []
+        for attempt in 1...3 {
+            wait("the work to be fetched", 150) { button("本棚にあります").exists || told.exists }
+            guard told.exists else { break }
+            answers.append(told.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " / "))
+            print("NOT FETCHED \(attempt): \(answers.last ?? "")")
             snap("not_fetched")
-            XCTFail("the work was not fetched: " + told.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " / "))
-            return
+            told.buttons.firstMatch.tap()
+            wait("the words to go away") { !told.exists }
+            guard attempt < 3 else { break }
+            RunLoop.current.run(until: Date().addingTimeInterval(10))
+            tap("本棚に置く")
         }
+        XCTAssertTrue(button("本棚にあります").exists, "the work was not fetched: " + answers.joined(separator: " | "))
         tap("「走れメロス」を読む")
         wait("the book to open", 20) { paper.exists && place().count > 2 }
         RunLoop.current.run(until: Date().addingTimeInterval(1.5))

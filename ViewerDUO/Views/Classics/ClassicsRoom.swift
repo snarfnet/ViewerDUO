@@ -77,7 +77,10 @@ final class ClassicsRoom: ObservableObject {
         defer { fetching.remove(work.id) }
         do {
             let file = try await work.home == .standard ? call(for: work) : ClassicFetcher.fetch(work)
-            guard let b = await library.shelve(work, file) else { throw ClassicFetcher.Trouble.missing }
+            guard let b = await library.shelve(work, file) else {
+                ClassicFetcher.note("the shelf did not take it, \(file.data.count) bytes of \(file.ext)")
+                throw ClassicFetcher.Trouble.missing
+            }
             return b
         } catch is CancellationError {
             return nil
