@@ -377,11 +377,18 @@ final class TextSource: PageSource {
     /// The name of the book in large letters, its author smaller and, down the page, further down.
     private static func styleTitle(_ role: TitleLine, in out: NSMutableAttributedString, at range: NSRange, style: TextStyle, length: CGFloat) {
         let size = style.fontSize * (role == .title ? 1.8 : role == .name ? 1.12 : 0.92)
-        // Long titles are lettered a little smaller rather than broken after a few characters. Latin letters are half as wide.
-        let ems = (out.string as NSString).substring(with: range).unicodeScalars.reduce(CGFloat(0)) { $0 + ($1.value < 32 ? 0 : $1.value < 0x2E80 ? 0.55 : 1) }
-        let fits = role == .title ? min(size, max(style.fontSize * 1.25, length * 0.96 / min(max(ems, 4), 18))) : size
+        let fontKey = NSAttributedString.Key(kCTFontAttributeName as String)
+        // Long titles are lettered a little smaller rather than broken with a character or two left over. They are
+        // measured in the letters they will be set in: capitals are far wider than a guess by the count would have them.
+        var fits = size
+        if role == .title {
+            let words = (out.string as NSString).substring(with: range).trimmingCharacters(in: .whitespacesAndNewlines)
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string: words, attributes: [fontKey: style.font.uiFont(size: size, bold: true)]) as CFAttributedString)
+            let wide = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
+            if wide > length * 0.96 { fits = max(style.fontSize * 1.25, size * length * 0.96 / wide) }
+        }
         let color = role == .title ? style.paper.heading : role == .name ? style.paper.text : style.paper.muted
-        out.addAttribute(NSAttributedString.Key(kCTFontAttributeName as String), value: style.font.uiFont(size: fits, bold: role == .title), range: range)
+        out.addAttribute(fontKey, value: style.font.uiFont(size: fits, bold: role == .title), range: range)
         out.addAttribute(NSAttributedString.Key(kCTForegroundColorAttributeName as String), value: color.cgColor, range: range)
         let down = style.vertical && role == .name
         out.addAttribute(NSAttributedString.Key(kCTParagraphStyleAttributeName as String),
