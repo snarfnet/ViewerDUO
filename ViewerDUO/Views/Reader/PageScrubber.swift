@@ -21,6 +21,26 @@ struct PageThumb: View {
     }
 }
 
+/// Puts what it holds above the line: centred on the knob, but never past the edge of the screen.
+/// (Alignment guides were meant to do this, and left the preview lying over the line it belongs above.)
+private struct AboveKnob: Layout {
+    let knob: CGFloat
+    /// Room beside the line that may be used.
+    let overhang: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for view in subviews {
+            let size = view.sizeThatFits(.unspecified)
+            let left = min(max(-overhang, knob - size.width / 2), max(-overhang, bounds.width + overhang - size.width))
+            view.place(at: CGPoint(x: bounds.minX + left, y: bounds.minY - 12), anchor: .bottomLeading, proposal: .unspecified)
+        }
+    }
+}
+
 /// The line that stands for the whole book. While it is dragged, the pages under the finger show up above it;
 /// moving the finger up slows it down, so single pages can be found in a thick book.
 struct PageScrubber: View {
@@ -60,18 +80,14 @@ struct PageScrubber: View {
             }
             .contentShape(Rectangle().inset(by: -10))
             .gesture(drag(width: w))
-            .overlay(alignment: .topLeading) {
-                if value != nil {
-                    ScrubBubble(desk: desk, paper: paper, controller: controller, page: Int(shown.rounded()), count: count,
-                                chapter: chapter(at: Int(shown.rounded()))?.title, rtl: rtl, spread: spread, slow: speed < 1)
-                        .fixedSize()
-                        .alignmentGuide(.leading) { d in
-                            // Centred on the knob, but never past the edge of the screen.
-                            -min(max(-overhang, x - d.width / 2), max(-overhang, w + overhang - d.width))
-                        }
-                        .alignmentGuide(.top) { d in d.height + 12 }
-                        .allowsHitTesting(false)
-                        .transition(.scale(scale: 0.7, anchor: .bottom).combined(with: .opacity))
+            .overlay {
+                AboveKnob(knob: x, overhang: overhang) {
+                    if value != nil {
+                        ScrubBubble(desk: desk, paper: paper, controller: controller, page: Int(shown.rounded()), count: count,
+                                    chapter: chapter(at: Int(shown.rounded()))?.title, rtl: rtl, spread: spread, slow: speed < 1)
+                            .allowsHitTesting(false)
+                            .transition(.scale(scale: 0.7, anchor: .bottom).combined(with: .opacity))
+                    }
                 }
             }
         }
