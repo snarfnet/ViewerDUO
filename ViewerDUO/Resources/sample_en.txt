@@ -6,7 +6,7 @@ Viewer DUO brings the feel of turning real paper to the screen. Each page is wor
 
 Start by resting a finger on the right edge of the page and pulling slowly to the left. The paper lifts and the back shows through. Let go early and it falls back; pass the middle and it turns to the next page.
 
-In a hurry, tap an edge. Tap again and again to turn page after page. If you often read with one hand, the settings let either edge turn forward.
+In a hurry, tap an edge: a hand comes and turns the page for you. Tap again and again to turn page after page. If you would rather not see the hand, switch off “A hand turns the page” in the settings. If you often read with one hand, the settings let either edge turn forward.
 
 Keep your finger down after turning a page and more pages follow by themselves. Lift it to stop; a small sign offers the way back.
 

@@ -226,6 +226,41 @@ final class FlowTests: XCTestCase {
         snap("shelf_after")
     }
 
+    /// The hand that turns the page can be sent away in the settings, and pages turn without it as they did before.
+    func testWithoutTheHand() {
+        open(guide)
+        go(to: "第二章")
+        var from = place().page
+        at(0.96, 0.5).tap()
+        // With luck the hand is still over the page; nothing depends on it.
+        snap("hand")
+        wait("the hand to turn the page") { place().page == from + 1 }
+
+        func handSwitch(_ on: Bool) {
+            showControls()
+            tap("表示と設定")
+            let settings = exactly("設定")
+            XCTAssertTrue(settings.waitForExistence(timeout: 6), "no settings in the menu")
+            settings.tap()
+            let hand = app.switches.matching(NSPredicate(format: "label CONTAINS %@", "手でめくる")).firstMatch
+            for _ in 0..<8 where !(hand.exists && hand.isHittable) { app.swipeUp() }
+            XCTAssertTrue(hand.exists, "no switch for the hand in the settings")
+            if !on { snap("switch") }
+            if (hand.value as? String == "1") != on { hand.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap() }
+            wait("the switch to go \(on ? "on" : "off")") { (hand.value as? String == "1") == on }
+            tap("完了")
+            wait("the settings to close") { !hand.exists }
+        }
+        handSwitch(false)
+        from = place().page
+        at(0.96, 0.5).tap()
+        wait("the page to turn without a hand") { place().page == from + 1 }
+        at(0.04, 0.5).tap()
+        wait("and back") { place().page == from }
+        handSwitch(true)
+        close()
+    }
+
     func testWritingInTheBook() {
         open(guide)
         at(0.96, 0.5).tap()

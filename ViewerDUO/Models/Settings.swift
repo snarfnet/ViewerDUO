@@ -38,6 +38,8 @@ final class DuoSettings: ObservableObject {
     @Published var coverAlone: Bool { didSet { d.set(coverAlone, forKey: "coverAlone") } }
     @Published var pageStack: Bool { didSet { d.set(pageStack, forKey: "pageStack") } }
     @Published var curlSoftness: Double { didSet { d.set(curlSoftness, forKey: "curlSoftness") } }
+    /// A hand comes and turns the page when the app turns it: after a tap on the edge, on a timer, while reading aloud.
+    @Published var turningHand: Bool { didSet { d.set(turningHand, forKey: "turningHand") } }
     /// "curl" turns paper; "slide" shows two pages side by side and swipes both at once.
     @Published var turnStyle: String { didSet { d.set(turnStyle, forKey: "turnStyle") } }
     @Published var sortOrder: String { didSet { d.set(sortOrder, forKey: "sortOrder") } }
@@ -85,6 +87,7 @@ final class DuoSettings: ObservableObject {
         coverAlone = d.object(forKey: "coverAlone") == nil ? true : d.bool(forKey: "coverAlone")
         pageStack = d.object(forKey: "pageStack") == nil ? true : d.bool(forKey: "pageStack")
         curlSoftness = d.object(forKey: "curlSoftness") == nil ? 0.5 : d.double(forKey: "curlSoftness")
+        turningHand = d.object(forKey: "turningHand") == nil ? true : d.bool(forKey: "turningHand")
         sortOrder = d.string(forKey: "sortOrder") ?? "recent"
         groupSeries = d.object(forKey: "groupSeries") == nil ? true : d.bool(forKey: "groupSeries")
         spines = d.bool(forKey: "spines")
@@ -111,6 +114,7 @@ final class DuoSettings: ObservableObject {
             turnStyle = ScreenshotMode.target == "slide" ? "slide" : "curl"
             coverAlone = true
             tintsPictures = true
+            turningHand = ScreenshotMode.target?.hasPrefix("hand") == true
         }
     }
 

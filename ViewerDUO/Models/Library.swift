@@ -598,7 +598,7 @@ final class Library: ObservableObject {
         switch target {
         case "slide", "spread", "pictures": return books.first { $0.format == .images }
         case "pdf": return books.first { $0.format == .pdf }
-        case "reader", "riffle", "chapters", "pages", "look", "listen", "guide", "scrub": return books.first { $0.title == Sample.guide.title }
+        case "reader", "riffle", "chapters", "pages", "look", "listen", "guide", "scrub", "hand": return books.first { $0.title == Sample.guide.title }
         default: return books.first { $0.title == Sample.story.title }
         }
     }

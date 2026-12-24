@@ -4,6 +4,10 @@ reader
 title
 quiet
 riffle
+hand
+hand_rtl
+hand_night -screenshot hand -paper night -desk slate
+hand_ivory -screenshot hand_rtl -desk ivory -paper white
 select
 look
 listen

@@ -56,8 +56,16 @@ struct PageCurlView: UIViewRepresentable {
         press.delegate = context.coordinator
         view.addGestureRecognizer(press)
         context.coordinator.view = view
-        // Hardware keyboard and VoiceOver turn pages through the same animated path as a tap.
         let c = controller
+        // The hand that turns the page lies over the paper and under everything else on the screen.
+        let hand = HandView(frame: view.bounds)
+        hand.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(hand)
+        c.onHand = { [weak hand, weak c] pose in
+            hand?.dim = c?.style.paper.isDark ?? false
+            hand?.show(pose)
+        }
+        // Hardware keyboard and VoiceOver turn pages through the same animated path as a tap.
         view.onStep = { [weak c] direction in _ = c?.turn(direction: direction) }
         view.onActivate = { [weak c] in c?.onCenterTap?() }
         view.onCommand = { [weak c] command in c?.onCommand?(command) }

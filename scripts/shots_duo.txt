@@ -4,6 +4,7 @@ closed_reader -screenshot quiet
 @hinge 180
 library
 reader
+hand
 quiet
 spread
 journal

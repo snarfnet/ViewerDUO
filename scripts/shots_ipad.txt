@@ -5,6 +5,8 @@ classics
 classics_work
 journal
 reader
+hand
+hand_rtl
 quiet
 spread
 look

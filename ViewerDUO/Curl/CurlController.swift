@@ -91,8 +91,17 @@ final class CurlController: ObservableObject {
         case jump(pages: Int)
     }
 
+    /// A hand comes and turns the page whenever the app turns it by itself: after a tap on the edge, on a timer, while
+    /// reading aloud. Never while the reader's own finger has the page.
+    var showsHand = false { didSet { if showsHand { readyHand() } else { dropHand() } } }
+    /// Draws the hand; nil takes it away. Set by the view the pages are drawn in.
+    var onHand: ((HandPose?) -> Void)?
+    private var hand: TurningHand?
+
     /// A second tap during a turn is not lost; the next page follows at once.
     private var queuedTurn: (direction: Int, following: Bool)?
+    /// The turn being begun was asked for while the page before it was still going over.
+    private var hasty = false
     /// Nor is a swipe that begins while the last page is still going over: it takes hold of its own page once that one lies flat.
     private var waitingPan: (start: CGPoint, now: CGPoint, velocity: CGPoint?)?
 
@@ -159,6 +168,7 @@ final class CurlController: ObservableObject {
         returnPoint = nil
         dropPageState()
         engine.cancelTurn()
+        dropHand()
         let format = book.format
         let id = book.id
         let title = book.title
@@ -233,6 +243,7 @@ final class CurlController: ObservableObject {
         source = new
         chapters = new.chapters
         engine.cancelTurn()
+        dropHand()
         engine.pageCount = new.pageCount
         engine.page = place
         page = place
@@ -280,7 +291,7 @@ final class CurlController: ObservableObject {
         if slide != slideMode { slideMode = slide; changed = true }
         if layoutMode != self.layoutMode { self.layoutMode = layoutMode; changed = true }
         if rightToLeft != self.rightToLeft { self.rightToLeft = rightToLeft; changed = true }
-        if style != self.style { self.style = style; changed = true }
+        if style != self.style { self.style = style; changed = true; readyHand() }
         if coverAlone != self.coverAlone { self.coverAlone = coverAlone; engine.coverAlone = coverAlone; changed = true }
         if showStack != self.showStack { self.showStack = showStack; changed = true }
         engine.softness = softness
@@ -352,6 +363,7 @@ final class CurlController: ObservableObject {
         lastLayoutKey = key
         dropPageState()
         engine.cancelTurn()
+        dropHand()
         resetSlide()
         isTurning = false
         engine.layout = layout
@@ -433,6 +445,7 @@ final class CurlController: ObservableObject {
         ink.clear()
         forgetWaiting()
         engine.cancelTurn()
+        dropHand()
         resetSlide()
         isTurning = false
         engine.page = p
@@ -507,6 +520,7 @@ final class CurlController: ObservableObject {
         }
         if pace.map({ engine.autoTurn(direction: direction, duration: $0) }) ?? engine.autoTurn(direction: direction) {
             isTurning = true
+            bringHand(following: following, pace: pace)
             began(direction, following: following, pace: pace)
             startAnimating()
             return true
@@ -529,6 +543,7 @@ final class CurlController: ObservableObject {
     /// Whoever leafs quickly should not have to wait for each page to come to rest.
     private func hurry() {
         engine.hurry()
+        hand?.letGo(now: CACurrentMediaTime())
         let now = CACurrentMediaTime(), rest = 0.1
         if let a = slideAnim, a.start + a.duration - now > rest { slideAnim = (slideOffset, a.to, now, rest, a.step) }
     }
@@ -553,7 +568,38 @@ final class CurlController: ObservableObject {
         guard let (direction, following) = queuedTurn else { return false }
         queuedTurn = nil
         guard direction > 0 ? engine.canGoForward : engine.canGoBackward else { return false }
+        hasty = true
+        defer { hasty = false }
         return turn(direction: direction, following: following)
+    }
+
+    // MARK: - The hand
+
+    /// A hand for the turn that has just begun, unless the reader is leafing fast, another book leads, or movement is unwelcome.
+    private func bringHand(following: Bool, pace: CFTimeInterval?) {
+        guard showsHand, onHand != nil, hand == nil, !following, !hasty, riffle == nil, (pace ?? 1) >= 0.4,
+              !UIAccessibility.isReduceMotionEnabled, let t = engine.turn else { return }
+        hand = TurningHand(turn: t, layout: engine.layout, now: CACurrentMediaTime())
+    }
+
+    /// Puts the hand where the page is now. True while there is a hand to be seen.
+    private func moveHand() -> Bool {
+        guard var h = hand else { return false }
+        let pose = h.pose(turn: engine.turn, curl: engine.curl(), now: CACurrentMediaTime())
+        hand = pose == nil ? nil : h
+        onHand?(pose)
+        return pose != nil
+    }
+
+    /// Its pictures are large; they are read before the first page is turned, not while it turns.
+    private func readyHand() {
+        if showsHand { HandArt.shared.prepare(dim: style.paper.isDark) }
+    }
+
+    private func dropHand() {
+        guard hand != nil else { return }
+        hand = nil
+        onHand?(nil)
     }
 
     // MARK: - Riffling
@@ -801,13 +847,16 @@ final class CurlController: ObservableObject {
             requestDraw()
             return slideAnim != nil
         }
+        let paper = engine.turn != nil
         let moving = engine.tick()
-        requestDraw()
+        // Once the page lies flat, a hand still on its way out is all that moves.
+        if paper || hand == nil { requestDraw() }
+        let leaving = moveHand()
         if !moving && engine.turn == nil {
-            isTurning = false
-            return goOn()
+            if isTurning { isTurning = false }
+            return goOn() || leaving
         }
-        return moving
+        return moving || leaving
     }
 
     // MARK: - Slide mode
@@ -860,6 +909,7 @@ final class CurlController: ObservableObject {
         link?.invalidate()
         link = nil
         linkTarget = nil
+        dropHand()
     }
 
     /// The reader is closing. Its closures hold on to the view and the view to this object, so without letting go of
@@ -867,6 +917,7 @@ final class CurlController: ObservableObject {
     func close() {
         loadToken += 1
         stopAnimating()
+        onHand = nil
         onCenterTap = nil
         onDoubleTap = nil
         onTurnBegan = nil
@@ -988,6 +1039,27 @@ final class CurlController: ObservableObject {
         engine.update(finger: fingerScreen)
         isTurning = true
         requestDraw()
+    }
+
+    /// Screenshot mode: the hand with the page it is turning.
+    func freezeDemoHand(attempt: Int = 0) {
+        if attempt == 0 {
+            guard !isLoading, !slideMode, engine.canGoForward, engine.autoTurn(direction: 1, now: 0) else { return }
+            // A sixth of the time, and the page is nearly half way: it sets out fast.
+            engine.tick(now: 0.62 * 0.16)
+            isTurning = true
+            requestDraw()
+        }
+        guard let t = engine.turn else { return }
+        let dim = style.paper.isDark
+        guard HandArt.shared.pictures(dim: dim) != nil else {
+            // Its pictures are still being read.
+            HandArt.shared.prepare(dim: dim)
+            if attempt < 24 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in self?.freezeDemoHand(attempt: attempt + 1) } }
+            return
+        }
+        var h = TurningHand(turn: t, layout: engine.layout, now: -1)
+        onHand?(h.pose(turn: t, curl: engine.curl(), now: 0))
     }
 
     /// Screenshot mode: a page in the air, on its way through the book.

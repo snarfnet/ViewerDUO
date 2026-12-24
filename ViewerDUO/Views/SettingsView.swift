@@ -182,7 +182,7 @@ struct SettingsView: View {
     // MARK: - Turning pages
 
     private func turning(_ desk: DeskStyle) -> some View {
-        Section(L10n.t("ページめくり", "Turning pages")) {
+        Section {
             Picker(selection: $settings.tapMode) {
                 ForEach(TapMode.allCases) { Text($0.name).tag($0) }
             } label: { name("hand.tap", L10n.t("端をたたくと", "Tapping an edge")) }
@@ -197,6 +197,12 @@ struct SettingsView: View {
             Toggle(isOn: $settings.coverAlone) { name("book.closed", L10n.coverAlone) }
             Toggle(isOn: $settings.pageStack) { name("square.stack.3d.up", L10n.pageStack) }
             Toggle(isOn: $settings.haptics) { name("iphone.radiowaves.left.and.right", L10n.haptics) }
+            Toggle(isOn: $settings.turningHand) { name("hand.point.up.left", L10n.t("手でめくる", "A hand turns the page")) }
+        } header: {
+            Text(L10n.t("ページめくり", "Turning pages"))
+        } footer: {
+            Text(L10n.t("「手でめくる」をオンにすると、端をたたいたとき、自動めくり、読み上げのときに、手があらわれてページをめくります。自分の指でめくるときや、スライド式のときには出てきません。",
+                        "With “A hand turns the page” on, a hand comes and turns the page after a tap on the edge, on the timer and while reading aloud. It stays away while you turn the page with your own finger, and with sliding pages."))
         }
     }
 

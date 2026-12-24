@@ -687,6 +687,7 @@ struct ReaderView: View {
         var softness: Double
         var slide: Bool
         var taps: TapMode
+        var hand: Bool
     }
 
     private var look: Look {
@@ -698,12 +699,15 @@ struct ReaderView: View {
         // Half a screen is a small page, and small pages are set in smaller type.
         if comparisonMode { style.fontSize = max(11, style.fontSize * 0.86) }
         return Look(layout: layout, rtl: rtl, style: style, coverAlone: settings.coverAlone, stack: settings.pageStack,
-                    softness: settings.curlSoftness, slide: slide, taps: settings.tapMode)
+                    softness: settings.curlSoftness, slide: slide, taps: settings.tapMode,
+                    // Of two books that turn together a hand could only take one.
+                    hand: settings.turningHand && !comparisonMode)
     }
 
     private func pushLook() {
         let l = look
         controller.tapMode = l.taps
+        controller.showsHand = l.hand
         controller.applySettings(layoutMode: l.layout, rightToLeft: l.rtl, style: l.style, coverAlone: l.coverAlone,
                                  showStack: l.stack, softness: CGFloat(l.softness), slide: l.slide)
     }
@@ -803,6 +807,9 @@ struct ReaderView: View {
             switch target {
             case "slide": controller.freezeDemoSlide()
             case "reader": controller.freezeDemoCurl()
+            case "hand", "hand_rtl":
+                chrome = false
+                controller.freezeDemoHand()
             case "riffle":
                 chrome = false
                 controller.goTo(page: controller.pageCount / 2)
