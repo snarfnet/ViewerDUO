@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 /// How a scanned or PDF page is placed on the paper: the part inside `crop`, scaled to fit and centred.
 struct PageFit {

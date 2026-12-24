@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 func near(_ a: CGRect, _ b: CGRect, _ what: String = "", tolerance: CGFloat = 0.01, line: UInt = #line) {
     check(abs(a.minX - b.minX) < tolerance && abs(a.minY - b.minY) < tolerance && abs(a.width - b.width) < tolerance

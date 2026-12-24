@@ -22,9 +22,11 @@ jobs:
       - run: sudo xcode-select -s /Applications/Xcode_27.1.app
       - name: Tests
         run: scripts/run_tests.sh
-      - run: brew install xcodegen
-      - run: xcodegen generate
+      # A failing test should not hide compile errors: go on building, the job is red either way.
+      - if: ${{ !cancelled() }}
+        run: brew install xcodegen && xcodegen generate
       - name: Build
+        if: ${{ !cancelled() }}
         run: |
           set -o pipefail
           xcodebuild build -project ViewerDUO.xcodeproj -scheme ViewerDUO -configuration Debug \

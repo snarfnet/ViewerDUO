@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 /// Where every character of one page sits, as plain numbers: the finger can then be followed on the main thread
 /// without touching CoreText or PDFKit. Positions are points on the page with the origin at its top left.

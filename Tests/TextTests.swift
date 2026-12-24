@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 func testTextMap() {
     // Two lines of ten letters, 10 points each; the page text starts at character 100 of the book.
