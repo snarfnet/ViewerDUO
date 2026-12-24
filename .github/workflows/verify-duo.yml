@@ -27,13 +27,7 @@ jobs:
         run: brew install xcodegen && xcodegen generate
       - name: Build
         if: ${{ !cancelled() }}
-        run: |
-          set -o pipefail
-          xcodebuild build -project ViewerDUO.xcodeproj -scheme ViewerDUO -configuration Debug \
-            -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
-            -continueBuildingAfterErrors=YES CODE_SIGNING_ALLOWED=NO > build.log 2>&1 || STATUS=$?
-          grep -E "(error|warning): " build.log | grep -v "/SourcePackages/" | sort -u | head -120 || true
-          if [ "${STATUS:-0}" != 0 ]; then tail -30 build.log; exit "$STATUS"; fi
+        run: scripts/ci_build.sh
       - run: cd build/Build/Products/Debug-iphonesimulator && zip -qry "$GITHUB_WORKSPACE/app.zip" ViewerDUO.app
       - uses: actions/upload-artifact@v4
         with:
@@ -57,7 +51,7 @@ jobs:
           name: app
       - run: unzip -q app.zip
       - name: Screenshots
-        run: scripts/ci_shots.sh ${{ matrix.kind }} ViewerDUO.app $(grep -v '^#' "scripts/shots_${{ matrix.kind }}.txt")
+        run: scripts/ci_shots.sh ${{ matrix.kind }} ViewerDUO.app "scripts/shots_${{ matrix.kind }}.txt"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

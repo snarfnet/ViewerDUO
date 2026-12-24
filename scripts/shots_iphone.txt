@@ -1,4 +1,7 @@
+# name [launch arguments]
 library
 reader
-slide
-comparison
+quiet
+select
+look
+listen

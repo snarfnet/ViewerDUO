@@ -1,2 +1,6 @@
+# name [launch arguments]
 library
 reader
+slide
+comparison
+tabletop -screenshot quiet -fold desk

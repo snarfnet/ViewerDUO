@@ -1,10 +1,12 @@
 #!/bin/bash
 # Takes screenshots of the simulator build for one kind of device (iphone / ipad / duo).
-# Usage: scripts/ci_shots.sh <kind> <path to .app> <target> [<target> ...]
+# Usage: scripts/ci_shots.sh <kind> <path to .app> <list>
+# Every line of the list names a picture, followed by launch arguments if it needs any. Without "-screenshot" the name is
+# also the screen to show; without "-AppleLanguages" the app runs in Japanese.
 # A small preview of every picture is also printed into the log, between "IMG-BEGIN name" and "IMG-END",
 # so the screens can be reviewed from the log alone.
 set -uo pipefail
-KIND=$1; APP=$2; shift 2
+KIND=$1; APP=$2; LIST=$3
 BUNDLE=com.tokyonasu.ViewerDUO
 mkdir -p shots
 
@@ -36,9 +38,13 @@ preview() {
 
 FIRST=1
 MISSING=0
-for SHOT in "$@"; do
+while read -r SHOT ARGS <&3; do
+  case "$SHOT" in ''|\#*) continue ;; esac
+  set -- $ARGS
+  case " $ARGS " in *" -screenshot "*) ;; *) set -- -screenshot "$SHOT" "$@" ;; esac
+  case " $ARGS " in *" -AppleLanguages "*) ;; *) set -- -AppleLanguages "(ja)" -AppleLocale ja_JP "$@" ;; esac
   xcrun simctl terminate "$DEVICE" $BUNDLE >/dev/null 2>&1 || true
-  xcrun simctl launch "$DEVICE" $BUNDLE -AppleLanguages "(${SHOT_LANG:-ja})" -AppleLocale "${SHOT_LOCALE:-ja_JP}" -screenshot "$SHOT" || true
+  xcrun simctl launch "$DEVICE" $BUNDLE "$@" || true
   if [ $FIRST = 1 ]; then sleep 14; FIRST=0; else sleep "${SHOT_WAIT:-7}"; fi
   # A crash on launch leaves the Home screen behind; say so instead of passing with a wrong picture.
   if ! xcrun simctl spawn "$DEVICE" launchctl list 2>/dev/null | grep -q "$BUNDLE"; then
@@ -50,12 +56,12 @@ for SHOT in "$@"; do
   fi
   if [ "$KIND" = duo ]; then
     xcrun simctl io "$DEVICE" screenshot --display=3 "shots/${SHOT}_inner.png" && preview "shots/${SHOT}_inner.png" "${KIND}_${SHOT}_inner"
-    if [ "$SHOT" = library ]; then
+    if [ "${SHOT#library}" != "$SHOT" ]; then
       xcrun simctl io "$DEVICE" screenshot --display=1 "shots/${SHOT}_outer.png" && preview "shots/${SHOT}_outer.png" "${KIND}_${SHOT}_outer"
     fi
   else
     xcrun simctl io "$DEVICE" screenshot "shots/$SHOT.png" && preview "shots/$SHOT.png" "${KIND}_$SHOT"
   fi
-done
+done 3< "$LIST"
 ls -la shots
 exit $MISSING

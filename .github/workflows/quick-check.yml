@@ -1,0 +1,37 @@
+name: Quick check
+# A second opinion on the larger pool of macOS 26 machines, for when the Xcode 27 machines are busy: compiles everything
+# except the iPhone Duo hinge code and photographs iPhone and iPad. Nothing here signs or uploads anything.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['dev/**']
+    paths-ignore: ['**.md']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quick-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo xcode-select -s /Applications/Xcode_26.6.app
+      - name: Tests
+        run: scripts/run_tests.sh
+      - if: ${{ !cancelled() }}
+        run: brew install xcodegen && xcodegen generate
+      - name: Build
+        id: build
+        if: ${{ !cancelled() }}
+        run: scripts/ci_build.sh SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG
+      - name: iPhone screenshots
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: scripts/ci_shots.sh iphone build/Build/Products/Debug-iphonesimulator/ViewerDUO.app scripts/shots_iphone.txt
+      - name: iPad screenshots
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: scripts/ci_shots.sh ipad build/Build/Products/Debug-iphonesimulator/ViewerDUO.app scripts/shots_ipad.txt
