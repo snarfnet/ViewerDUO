@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 /// Uses the app the way a reader does, with taps, swipes and long presses, and takes a picture at every stop.
 /// Built and run on CI only, from project-flow.yml; the project that is released knows nothing of it.
@@ -18,7 +19,14 @@ final class FlowTests: XCTestCase {
 
     private func snap(_ name: String) {
         stop += 1
-        let picture = XCTAttachment(screenshot: app.screenshot())
+        // With the device on its side the picture comes lying on its side too, with a note that says so; whatever
+        // shrinks it later loses the note. It is drawn upright here.
+        let shot = app.screenshot().image
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = shot.scale
+        format.opaque = true
+        let upright = UIGraphicsImageRenderer(size: shot.size, format: format).image { _ in shot.draw(in: CGRect(origin: .zero, size: shot.size)) }
+        let picture = XCTAttachment(image: upright)
         picture.name = String(format: "%02d_%@", stop, name)
         picture.lifetime = .keepAlways
         add(picture)
