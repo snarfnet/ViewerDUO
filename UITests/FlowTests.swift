@@ -19,9 +19,14 @@ final class FlowTests: XCTestCase {
 
     private func snap(_ name: String) {
         stop += 1
-        // With the device on its side the picture comes lying on its side too, with a note that says so; whatever
-        // shrinks it later loses the note. It is drawn upright here.
-        let shot = app.screenshot().image
+        // The whole screen, not the app's own picture: with the device on its side that one is cut out of the screen
+        // where the app would be if it stood upright, half of it empty. And should the screen come lying on its side,
+        // with or without a note that says so, it is drawn upright here; whatever shrinks it later loses such a note.
+        var shot = XCUIScreen.main.screenshot().image
+        let side = XCUIDevice.shared.orientation
+        if side.isLandscape, shot.size.width < shot.size.height, let pixels = shot.cgImage {
+            shot = UIImage(cgImage: pixels, scale: shot.scale, orientation: side == .landscapeRight ? .right : .left)
+        }
         let format = UIGraphicsImageRendererFormat()
         format.scale = shot.scale
         format.opaque = true
