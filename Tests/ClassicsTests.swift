@@ -97,4 +97,86 @@ func testClassics() {
     if let japanese = text.data(using: .shiftJIS) {
         check(ClassicFetcher.file(from: japanese, of: .aozora)?.data == plain?.data, "Shift_JIS becomes UTF-8")
     }
+    testFetching()
+}
+
+/// Who was asked, and when: counted from several tasks at once.
+private final class Asked: @unchecked Sendable {
+    private let lock = NSLock()
+    private var all: [(String, Double)] = []
+    private let began = Date()
+    func note(_ url: URL) { lock.lock(); all.append((url.host ?? "", Date().timeIntervalSince(began))); lock.unlock() }
+    var hosts: [String] { lock.lock(); defer { lock.unlock() }; return all.map(\.0) }
+    func time(of host: String) -> Double? { lock.lock(); defer { lock.unlock() }; return all.first { $0.0 == host }?.1 }
+}
+
+/// Runs what waits for the network to its end, from a place that does not wait.
+private final class Box<T>: @unchecked Sendable { var value: T? }
+
+private func finished<T: Sendable>(_ work: @escaping @Sendable () async -> T) -> T {
+    let box = Box<T>(), done = DispatchSemaphore(value: 0)
+    Task.detached {
+        box.value = await work()
+        done.signal()
+    }
+    done.wait()
+    return box.value!
+}
+
+/// Two houses hold every work: the library's own, and a copy kept elsewhere. Which is asked, and when?
+private func testFetching() {
+    let own = URL(string: "https://own.example/a.zip")!, copy = URL(string: "https://copy.example/a.txt")!
+    let book = ClassicFetcher.File(data: Data("本".utf8), ext: "txt")
+    enum End: Equatable, Sendable { case book(String), offline, missing }
+    /// `answers`: what each house says, and after how many seconds.
+    func fetch(_ answers: [String: (ClassicFetcher.Answer, Double)], patience: Double = 0.25) -> (End, Asked, Double) {
+        let asked = Asked(), began = Date()
+        let end: End = finished {
+            do {
+                let file = try await ClassicFetcher.fetch(from: [own, copy], patience: patience, pause: 0.05) { url in
+                    asked.note(url)
+                    let (answer, after) = answers[url.host ?? ""]!
+                    try? await Task.sleep(nanoseconds: UInt64(after * 1_000_000_000))
+                    if case .file(let f) = answer { return .file(ClassicFetcher.File(data: f.data + Data((url.host ?? "").utf8), ext: f.ext)) }
+                    return answer
+                }
+                return .book(String(decoding: file.data.dropFirst(3), as: UTF8.self))
+            } catch ClassicFetcher.Trouble.offline {
+                return .offline
+            } catch {
+                return .missing
+            }
+        }
+        return (end, asked, Date().timeIntervalSince(began))
+    }
+    let none = ClassicFetcher.Answer.nothing(dropped: false, why: "404"), dropped = ClassicFetcher.Answer.nothing(dropped: true, why: "-1001")
+
+    // The library's own house answers: nobody else is troubled.
+    var (end, asked, took) = fetch(["own.example": (.file(book), 0.02), "copy.example": (.file(book), 0.02)])
+    check(end == .book("own.example") && asked.hosts == ["own.example"], "the library's own house first, \(end) \(asked.hosts)")
+
+    // It has no such book: the copy is asked at once, not after the time of patience.
+    (end, asked, took) = fetch(["own.example": (none, 0.02), "copy.example": (.file(book), 0.02)], patience: 3)
+    check(end == .book("copy.example") && took < 1, "the copy at once when the house says no, \(end) after \(took)")
+
+    // It keeps silent: after a while the copy is asked beside it, and the reader has the book long before the house gives up.
+    (end, asked, took) = fetch(["own.example": (dropped, 4), "copy.example": (.file(book), 0.05)])
+    check(end == .book("copy.example") && took < 1.5, "a silent house does not hold the book up, \(end) after \(took)")
+    check((asked.time(of: "copy.example") ?? 0) >= 0.24, "but it is given its time, \(asked.time(of: "copy.example") ?? -1)")
+
+    // It is slow and the copy is slower: the first book to arrive is taken.
+    (end, asked, took) = fetch(["own.example": (.file(book), 0.5), "copy.example": (.file(book), 2)])
+    check(end == .book("own.example") && asked.hosts == ["own.example", "copy.example"] && took < 1.5, "whichever comes first, \(end) after \(took)")
+
+    // Both lines drop: one more round, then no more.
+    (end, asked, took) = fetch(["own.example": (dropped, 0.01), "copy.example": (dropped, 0.01)])
+    check(end == .missing && asked.hosts == ["own.example", "copy.example", "own.example", "copy.example"], "a second round after a dropped line, \(asked.hosts)")
+
+    // Both answer, and neither has it: asking again would change nothing.
+    (end, asked, took) = fetch(["own.example": (none, 0.01), "copy.example": (none, 0.01)])
+    check(end == .missing && asked.hosts == ["own.example", "copy.example"], "no second round when the answer was no, \(asked.hosts)")
+
+    // No network at all: said at once.
+    (end, asked, took) = fetch(["own.example": (.offline, 0.01), "copy.example": (.file(book), 0.01)])
+    check(end == .offline && asked.hosts == ["own.example"], "offline is said at once, \(end) \(asked.hosts)")
 }

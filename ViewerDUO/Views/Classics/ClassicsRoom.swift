@@ -103,6 +103,17 @@ final class ClassicsRoom: ObservableObject {
     }
 }
 
+extension ClassicFetcher {
+    /// Whether the reader is also told what the network answered: never in the app as it is released.
+    static var tellsWhy: Bool {
+        #if DEBUG
+        return true
+        #else
+        return ScreenshotMode.isActive
+        #endif
+    }
+}
+
 extension ClassicFetcher.Trouble {
     var words: String {
         switch self {
@@ -118,8 +129,8 @@ extension View {
         alert(L10n.t("本を取りに行けませんでした", "Could not fetch the book"), isPresented: Binding(get: { showing && room.trouble != nil }, set: { if !$0 { room.trouble = nil } })) {
             Button(L10n.ok, role: .cancel) {}
         } message: {
-            // The pictures taken on CI also say what the network answered.
-            Text((room.trouble?.words ?? "") + (ScreenshotMode.isActive ? "\n" + ClassicFetcher.lastTrouble : ""))
+            // On CI, in its pictures and in the builds it taps through, this also says what the network answered.
+            Text((room.trouble?.words ?? "") + (ClassicFetcher.tellsWhy ? "\n" + ClassicFetcher.lastTrouble : ""))
         }
         .sheet(item: Binding(get: { showing ? room.handover : nil }, set: { if $0 == nil { room.finish(nil) } })) { HandoverView(work: $0.work) }
     }
