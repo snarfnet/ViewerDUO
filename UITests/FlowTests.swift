@@ -292,6 +292,37 @@ final class FlowTests: XCTestCase {
         close()
     }
 
+    /// The phone lying on its side: low screens are where panels and cards run out of room.
+    func testLandscape() {
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        wait("the shelf to turn") { app.windows.firstMatch.frame.width > app.windows.firstMatch.frame.height }
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        snap("shelf")
+        open(guide)
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        snap("open")
+        let from = place().page
+        at(0.96, 0.5).tap()
+        wait("the page to turn") { place().page > from }
+        wait("the controls to step aside") { !button("ライブラリへ戻る").isHittable }
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        snap("turned")
+        showControls()
+        tap("表示と設定")
+        tap("操作のしかた")
+        wait("the guide") { button("読みはじめる").exists }
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        snap("guide")
+        app.swipeUp()
+        tap("読みはじめる")
+        wait("the guide to go") { !button("読みはじめる").exists }
+        tap("見た目")
+        XCTAssertTrue(button("文字を大きく").waitForExistence(timeout: 6), "no look panel")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        snap("look")
+    }
+
     // MARK: - Shelf
 
     func testShelf() {

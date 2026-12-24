@@ -24,40 +24,48 @@ struct GestureGuide: View {
     var body: some View {
         ZStack {
             Color.black.opacity(0.45).ignoresSafeArea().onTapGesture(perform: onClose)
-            VStack(alignment: .leading, spacing: 18) {
-                Text(L10n.t("操作のしかた", "Gestures")).font(DuoFont.title(20)).foregroundStyle(desk.ink)
-                ForEach(Array(rows.enumerated()), id: \.offset) { i, row in
-                    HStack(spacing: 14) {
-                        Image(systemName: row.symbol)
-                            .font(.system(size: 19, weight: .medium))
-                            .foregroundStyle(desk.accent)
-                            .frame(width: 42, height: 42)
-                            .background(Circle().fill(desk.ink.opacity(0.09)))
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(row.title).font(DuoFont.title(15)).foregroundStyle(desk.ink)
-                            Text(row.detail).font(DuoFont.body(12.5)).foregroundStyle(desk.ink.opacity(0.72)).fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                    .opacity(shown ? 1 : 0)
-                    .offset(y: shown || reduceMotion ? 0 : 12)
-                    .animation(.spring(response: 0.5, dampingFraction: 0.85).delay(Double(i) * 0.07), value: shown)
-                }
-                Button(action: onClose) {
-                    Text(L10n.t("読みはじめる", "Start reading"))
-                        .font(.system(size: 16, weight: .semibold, design: .rounded))
-                        .foregroundStyle(desk.onAccent)
-                        .frame(maxWidth: .infinity).frame(height: 48)
-                        .background(Capsule().fill(desk.accent))
-                }
-                .buttonStyle(PressableStyle(scale: 0.97))
+            // A phone lying on its side has to scroll.
+            ViewThatFits(in: .vertical) {
+                card
+                ScrollView { card }.scrollIndicators(.hidden)
             }
-            .padding(24)
-            .frame(maxWidth: 400)
-            .deskGlass(desk, in: RoundedRectangle(cornerRadius: 32, style: .continuous))
-            .padding(20)
         }
         .onAppear { shown = true }
         .accessibilityAddTraits(.isModal)
+    }
+
+    private var card: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text(L10n.t("操作のしかた", "Gestures")).font(DuoFont.title(20)).foregroundStyle(desk.ink)
+            ForEach(Array(rows.enumerated()), id: \.offset) { i, row in
+                HStack(spacing: 14) {
+                    Image(systemName: row.symbol)
+                        .font(.system(size: 19, weight: .medium))
+                        .foregroundStyle(desk.accent)
+                        .frame(width: 42, height: 42)
+                        .background(Circle().fill(desk.ink.opacity(0.09)))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(row.title).font(DuoFont.title(15)).foregroundStyle(desk.ink)
+                        Text(row.detail).font(DuoFont.body(12.5)).foregroundStyle(desk.ink.opacity(0.72)).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .opacity(shown ? 1 : 0)
+                .offset(y: shown || reduceMotion ? 0 : 12)
+                .animation(.spring(response: 0.5, dampingFraction: 0.85).delay(Double(i) * 0.07), value: shown)
+            }
+            Button(action: onClose) {
+                Text(L10n.t("読みはじめる", "Start reading"))
+                    .font(.system(size: 16, weight: .semibold, design: .rounded))
+                    .foregroundStyle(desk.onAccent)
+                    .frame(maxWidth: .infinity).frame(height: 48)
+                    .background(Capsule().fill(desk.accent))
+            }
+            .buttonStyle(PressableStyle(scale: 0.97))
+        }
+        .padding(24)
+        .frame(maxWidth: 400)
+        .deskGlass(desk, in: RoundedRectangle(cornerRadius: 32, style: .continuous))
+        .padding(20)
     }
 }
 
@@ -118,10 +126,11 @@ struct FinishedCard: View {
     var body: some View {
         ZStack {
             Color.black.opacity(0.35).ignoresSafeArea().onTapGesture(perform: onClose)
-            // On a small screen there is no room for an invitation.
+            // On a small screen there is no room for an invitation, and a phone lying on its side has to scroll.
             ViewThatFits(in: .vertical) {
                 card(inviting: true)
                 card(inviting: false)
+                ScrollView { card(inviting: false) }.scrollIndicators(.hidden)
             }
         }
         .onAppear {
