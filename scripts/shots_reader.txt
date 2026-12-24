@@ -1,0 +1,26 @@
+# name [launch arguments]
+# The open book on the telephone; the shelf and the library are in shots_iphone.txt.
+reader
+title
+quiet
+riffle
+select
+look
+listen
+speak
+chapters
+pages
+marks
+guide
+finished
+scrub
+card
+spread
+pictures
+comparison
+pdf
+pdf_night -screenshot pdf -paper night
+quiet_night -screenshot quiet -paper night -desk slate
+en_quiet -screenshot quiet -AppleLanguages (en) -AppleLocale en_US
+en_title -screenshot title -AppleLanguages (en) -AppleLocale en_US
+en_look -screenshot look -AppleLanguages (en) -AppleLocale en_US

@@ -17,27 +17,6 @@ series
 cover
 cover_ivory -screenshot cover -desk ivory
 settings
-reader
-title
-quiet
-riffle
-select
-look
-listen
-speak
-chapters
-pages
-marks
-guide
-finished
-scrub
-card
-spread
-pictures
-comparison
-pdf
-pdf_night -screenshot pdf -paper night
-quiet_night -screenshot quiet -paper night -desk slate
 library_marble -screenshot library -desk marble
 en_library -screenshot library -AppleLanguages (en) -AppleLocale en_US
 en_daily -screenshot daily -AppleLanguages (en) -AppleLocale en_US
@@ -45,8 +24,5 @@ en_classics -screenshot classics -AppleLanguages (en) -AppleLocale en_US
 en_classics_work -screenshot classics_work -AppleLanguages (en) -AppleLocale en_US
 en_classics_read -screenshot classics_read -AppleLanguages (en) -AppleLocale en_US
 en_journal -screenshot journal -AppleLanguages (en) -AppleLocale en_US
-en_quiet -screenshot quiet -AppleLanguages (en) -AppleLocale en_US
 en_cover -screenshot cover -AppleLanguages (en) -AppleLocale en_US
-en_title -screenshot title -AppleLanguages (en) -AppleLocale en_US
-en_look -screenshot look -AppleLanguages (en) -AppleLocale en_US
 classics_marble -screenshot classics_work -desk marble

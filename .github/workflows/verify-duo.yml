@@ -19,15 +19,21 @@ jobs:
   verify:
     name: verify (${{ matrix.name }})
     runs-on: ${{ matrix.machine }}
-    timeout-minutes: 45
+    timeout-minutes: 55
     strategy:
       fail-fast: false
       matrix:
         include:
+          # The telephone's pictures are too many for one slow machine within the time a job may take.
           - name: iphone
             machine: macos-26-intel
             xcode: Xcode_26.6
             shots: iphone:iphone
+            flags: SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG
+          - name: reader
+            machine: macos-26-intel
+            xcode: Xcode_26.6
+            shots: iphone:reader
             flags: SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG
           - name: ipad
             machine: macos-26-intel
