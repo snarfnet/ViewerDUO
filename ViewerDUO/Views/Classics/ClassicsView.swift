@@ -17,7 +17,8 @@ struct ClassicsView: View {
     @State private var path: [ClassicPlace]
     @State private var query: String
     @State private var found: Found?
-    @State private var time = ClassicTime.any
+    /// Which of the lengths of time is chosen; the first one is any.
+    @State private var length = 0
 
     private struct Found {
         var authors: [ClassicAuthor]
@@ -68,6 +69,7 @@ struct ClassicsView: View {
         .preferredColorScheme(desk.isDark ? .dark : .light)
         .classicTrouble(room)
         .onAppear { room.load() }
+        .onChange(of: home) { length = 0 }
         .task(id: Question(words: query.trimmingCharacters(in: .whitespaces), home: home, ready: room.catalogue != nil)) { await search() }
     }
 
@@ -154,13 +156,13 @@ struct ClassicsView: View {
     // MARK: - The first room
 
     private func rooms(_ desk: DeskStyle, _ width: CGFloat) -> some View {
-        let all = ClassicsRoom.openings(home)
+        let all = ClassicsRoom.openings(home), time = ClassicTime.all(home)[length]
         return LazyVStack(spacing: 0) {
             title(L10n.t("書き出しで出会う", "Meet a book by its first words"), L10n.t("気になった一枚を裏返すと、作品がわかります", "Turn a slip over to see which book it is"), desk)
             times(desk)
-            openings(desk, width)
+            openings(time, desk, width)
             ForEach(ClassicGenre.allCases) { g in
-                let works = all.filter { $0.genre == g && time.fits($0.work.minutes) }.map(\.work)
+                let works = all.filter { $0.genre == g && time.fits($0.work) }.map(\.work)
                 if !works.isEmpty {
                     ClassicShelf(title: g.name(home), works: works, desk: desk, owned: library.origins, onAll: { path.append(.genre(g)) }) {
                         settings.tap()
@@ -190,10 +192,10 @@ struct ClassicsView: View {
     private func times(_ desk: DeskStyle) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(ClassicTime.allCases) { t in
-                    Chip(desk: desk, title: t.name, systemName: t == .any ? nil : "clock", selected: time == t) {
+                ForEach(Array(ClassicTime.all(home).enumerated()), id: \.offset) { i, t in
+                    Chip(desk: desk, title: t.name, systemName: i == 0 ? nil : "clock", selected: length == i) {
                         settings.tap()
-                        withAnimation(.easeInOut(duration: 0.22)) { time = t }
+                        withAnimation(.easeInOut(duration: 0.22)) { length = i }
                     }
                 }
             }
@@ -201,9 +203,9 @@ struct ClassicsView: View {
         }
     }
 
-    private func openings(_ desk: DeskStyle, _ width: CGFloat) -> some View {
+    private func openings(_ time: ClassicTime, _ desk: DeskStyle, _ width: CGFloat) -> some View {
         let w = min(308, width * 0.76), size = CGSize(width: w, height: (w * 1.38).rounded())
-        let cards = room.cards(home).filter { time.fits($0.work.minutes) }
+        let cards = room.cards(home).filter { time.fits($0.work) }
         return ScrollView(.horizontal) {
             LazyHStack(spacing: 18) {
                 ForEach(cards) { o in
@@ -225,7 +227,7 @@ struct ClassicsView: View {
         .frame(height: size.height)
         .padding(.top, 20)
         .padding(.bottom, 34)
-        .id("\(home)\(time.rawValue)")
+        .id("\(home)\(length)")
     }
 
     // MARK: - Writers

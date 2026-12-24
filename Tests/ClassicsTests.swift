@@ -11,6 +11,12 @@ func testClassics() {
     check(ClassicGenre.allCases.allSatisfy { g in openings.filter { $0.genre == g }.count >= 12 }, "every shelf has books on it")
     check(openings.first { $0.id == "aozora:1565" }?.text.components(separatedBy: "\n").count == 3, "line breaks in an opening")
 
+    let english = Opening.parse(resource("openings_en.tsv"), home: .standard)
+    check(english.count > 100 && english.count == resource("openings_en.tsv").split(separator: "\n").count, "every line of the English openings can be read")
+    check(Set(english.map(\.id)).count == english.count, "no English work has two openings")
+    check(english.allSatisfy { $0.text.count >= 40 && $0.text.count <= 345 && $0.work.minutes > 20 && $0.work.addresses.count == 1 }, "English openings fit a card")
+    check(ClassicGenre.allCases.allSatisfy { g in english.filter { $0.genre == g }.count >= 10 }, "every English shelf has books on it")
+
     let hands = (0..<openings.count).map { Opening.deal(openings, day: 9000 + $0) }
     check(Set(hands.map { $0[0].id }).count == openings.count, "every work has its day before one comes again")
     check(hands[0].count == openings.count && Set(hands[0].map(\.id)).count == openings.count, "a hand holds every card once")
@@ -58,6 +64,7 @@ func testClassics() {
     equal(Classic.known("ヴィルヘルム・カール・グリム、ヤーコプ・ルートヴィッヒ・カール・グリム"), "グリム兄弟")
     equal(Classic.known("太安万侶、稗田阿礼"), "太安万侶、稗田阿礼")
     equal(Classic.known("Jane Austen"), "Jane Austen")
+    equal(Classic.known("Miguel de Cervantes Saavedra"), "Miguel de Cervantes")
     check(openings.allSatisfy { $0.work.writer.count <= 14 }, "names short enough for a shelf")
     check(openings.allSatisfy { o in all.author(named: o.work.author) != nil || o.work.author.contains("、") }, "the page of an author is found")
     let rows = all.authors.map { ClassicAuthor.row($0.reading) }
@@ -73,7 +80,11 @@ func testClassics() {
     check(e.id == "standard:jane-austen/emma" && e.minutes == 667, "an English work")
     check(e.addresses.first?.absoluteString == "https://standardebooks.org/ebooks/jane-austen/emma/downloads/jane-austen_emma.epub?source=download", "address of an English book")
     check(ClassicCatalogue.fold("ドグラ・マグラ　Ｋの『昇天』 學") == "どぐらまぐらkの昇天学", "letters are compared by what they mean")
-    check(ClassicTime.allCases.dropFirst().filter { $0.fits(33) }.count == 1 && (1...500).allSatisfy { m in ClassicTime.allCases.dropFirst().filter { $0.fits(m) }.count == 1 }, "every length has one place")
+    for (home, works) in [(Classic.Home.aozora, openings), (.standard, english)] {
+        let times = ClassicTime.all(home)
+        check(times.allSatisfy { t in works.filter { t.fits($0.work) }.count >= 8 }, "enough works for every length of time")
+        check(works.allSatisfy { o in times[0].fits(o.work) && times.dropFirst().filter { $0.fits(o.work) }.count == 1 }, "every length has one place")
+    }
 
     let page = "<!DOCTYPE html><html><title>お探しのページは見つかりません</title></html>"
     check(ClassicFetcher.file(from: Data(page.utf8), of: .aozora) == nil && ClassicFetcher.file(from: Data(page.utf8), of: .standard) == nil, "an error page is no book")

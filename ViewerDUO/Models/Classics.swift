@@ -48,6 +48,7 @@ struct Classic: Identifiable, Hashable {
         "ヴィルヘルム・カール・グリム、ヤーコプ・ルートヴィッヒ・カール・グリム": "グリム兄弟", "ヤーコプ・ルートヴィッヒ・カール・グリム、ヴィルヘルム・カール・グリム": "グリム兄弟",
         "岡倉覚三、岡倉天心": "岡倉天心", "岡倉天心、岡倉覚三": "岡倉天心", "アーサー・コナン・ドイル": "コナン・ドイル", "エドガー・アラン・ポー": "エドガー・アラン・ポー",
         "ハーバート・ジョージ・ウェルズ": "H・G・ウェルズ", "エクトール・アンリ・マロ": "エクトール・マロ", "マリー・ルイーズ・ド・ラ・ラメー": "ウィーダ",
+        "Miguel de Cervantes Saavedra": "Miguel de Cervantes", "Jacob Grimm and Wilhelm Grimm": "The Brothers Grimm",
     ]
 
     /// The title as it stands on the shelf, with its part.
@@ -99,28 +100,24 @@ enum ClassicGenre: String, CaseIterable, Identifiable {
     }
 }
 
-/// How long a work may take.
-enum ClassicTime: Int, CaseIterable, Identifiable {
-    case any, ten, thirty, hour, long
-    var id: Int { rawValue }
+/// How long a work may take. Most of the Japanese works are stories, the English ones are whole novels.
+struct ClassicTime: Identifiable, Hashable {
+    let name: String
+    let minutes: ClosedRange<Int>
+    var id: Int { minutes.lowerBound }
 
-    var name: String {
-        switch self {
-        case .any: return L10n.t("すべて", "All")
-        case .ten: return L10n.t("10分で", "10 min")
-        case .thirty: return L10n.t("30分で", "30 min")
-        case .hour: return L10n.t("1時間で", "1 hour")
-        case .long: return L10n.t("じっくり長編", "Long reads")
-        }
-    }
+    func fits(_ work: Classic) -> Bool { minutes.contains(work.minutes) }
 
-    func fits(_ minutes: Int) -> Bool {
-        switch self {
-        case .any: return true
-        case .ten: return 1...12 ~= minutes
-        case .thirty: return 13...35 ~= minutes
-        case .hour: return 36...75 ~= minutes
-        case .long: return minutes > 75
+    /// The first one lets everything pass.
+    static func all(_ home: Classic.Home) -> [ClassicTime] {
+        let any = ClassicTime(name: L10n.t("すべて", "All"), minutes: 0...Int.max), long = L10n.t("じっくり長編", "Long reads")
+        switch home {
+        case .aozora:
+            return [any, ClassicTime(name: L10n.t("10分で", "10 min"), minutes: 1...12), ClassicTime(name: L10n.t("30分で", "30 min"), minutes: 13...35),
+                    ClassicTime(name: L10n.t("1時間で", "1 hour"), minutes: 36...75), ClassicTime(name: long, minutes: 76...Int.max)]
+        case .standard:
+            return [any, ClassicTime(name: L10n.t("ひと晩で", "An evening"), minutes: 1...180), ClassicTime(name: L10n.t("週末に", "A weekend"), minutes: 181...360),
+                    ClassicTime(name: L10n.t("一週間で", "A week"), minutes: 361...720), ClassicTime(name: long, minutes: 721...Int.max)]
         }
     }
 }
