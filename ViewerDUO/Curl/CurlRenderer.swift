@@ -112,7 +112,8 @@ final class CurlRenderer {
 
     // MARK: - Textures
 
-    func makeTexture(from image: CGImage) -> MTLTexture? {
+    /// `decorate` draws on top of the page (markers, a ribbon) before it goes to the GPU; its context counts pixels from the bottom left.
+    func makeTexture(from image: CGImage, decorate: ((CGContext) -> Void)? = nil) -> MTLTexture? {
         let w = image.width, h = image.height
         guard w > 0, h > 0 else { return nil }
         let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: true)
@@ -127,6 +128,7 @@ final class CurlRenderer {
             guard let ctx = CGContext(data: buf.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: bytesPerRow,
                                       space: cs, bitmapInfo: info) else { return false }
             ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+            decorate?(ctx)
             return true
         }
         guard ok else { return nil }

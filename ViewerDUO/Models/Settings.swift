@@ -43,6 +43,18 @@ final class DuoSettings: ObservableObject {
     @Published var sortOrder: String { didSet { d.set(sortOrder, forKey: "sortOrder") } }
     /// Read-aloud speed (AVSpeechUtterance rate, 0.5 = normal).
     @Published var speechRate: Double { didSet { d.set(speechRate, forKey: "speechRate") } }
+    @Published var tapMode: TapMode { didSet { d.set(tapMode.rawValue, forKey: "tapMode") } }
+    /// Paper used while the device is in dark mode; empty = always the chosen paper.
+    @Published var nightPaper: Bool { didSet { d.set(nightPaper, forKey: "nightPaper") } }
+    /// Minutes of reading to aim for each day.
+    @Published var dailyGoal: Int { didSet { d.set(dailyGoal, forKey: "dailyGoal") } }
+    /// What the line under the page shows while the controls are hidden.
+    @Published var footer: PageFooter { didSet { d.set(footer.rawValue, forKey: "footer") } }
+    @Published var ambientVolume: Double { didSet { d.set(ambientVolume, forKey: "ambientVolume") } }
+    /// The colour last used to mark words.
+    @Published var lastInk: Highlight.Ink { didSet { d.set(lastInk.rawValue, forKey: "lastInk") } }
+    /// Dark mode of the device, fed by the root view.
+    @Published var systemIsDark = false
 
     init() {
         deskID = d.string(forKey: "deskID") ?? "walnut"
@@ -66,17 +78,26 @@ final class DuoSettings: ObservableObject {
         sortOrder = d.string(forKey: "sortOrder") ?? "recent"
         turnStyle = d.string(forKey: "turnStyle") ?? "curl"
         speechRate = d.object(forKey: "speechRate") == nil ? 0.5 : d.double(forKey: "speechRate")
+        tapMode = TapMode(rawValue: d.string(forKey: "tapMode") ?? "") ?? .sides
+        nightPaper = d.bool(forKey: "nightPaper")
+        let goal = d.integer(forKey: "dailyGoal")
+        dailyGoal = goal > 0 ? goal : 20
+        footer = PageFooter(rawValue: d.string(forKey: "footer") ?? "") ?? .page
+        ambientVolume = d.object(forKey: "ambientVolume") == nil ? 0.5 : d.double(forKey: "ambientVolume")
+        lastInk = Highlight.Ink(rawValue: d.string(forKey: "lastInk") ?? "") ?? .lemon
         if ScreenshotMode.isActive {
             deskID = "walnut"
             paperID = "cream"
             warmth = 0
+            nightPaper = false
+            footer = .page
             turnStyle = ScreenshotMode.target == "slide" ? "slide" : "curl"
             coverAlone = ScreenshotMode.target != "slide"
         }
     }
 
     var desk: DeskStyle { DeskStyle.named(deskID) }
-    var paper: PaperStyle { PaperStyle.named(paperID) }
+    var paper: PaperStyle { nightPaper && systemIsDark ? PaperStyle.named("night") : PaperStyle.named(paperID) }
     var font: FontChoice { FontChoice(rawValue: fontID) ?? .serif }
 
     /// Snapshot of everything that affects how a text page is rendered.
@@ -98,6 +119,27 @@ final class DuoSettings: ObservableObject {
     func thud() {
         guard haptics else { return }
         UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
+    }
+}
+
+/// The quiet line under the page.
+enum PageFooter: String, CaseIterable, Identifiable {
+    case page, chapterTime, bookTime, percent, none
+    var id: String { rawValue }
+
+    var name: String {
+        switch self {
+        case .page: return L10n.t("ページ番号", "Page number")
+        case .chapterTime: return L10n.t("章の残り時間", "Time left in chapter")
+        case .bookTime: return L10n.t("本の残り時間", "Time left in book")
+        case .percent: return L10n.t("進みぐあい（％）", "Progress (%)")
+        case .none: return L10n.t("表示しない", "Nothing")
+        }
+    }
+
+    var next: PageFooter {
+        let all = Self.allCases
+        return all[((all.firstIndex(of: self) ?? 0) + 1) % all.count]
     }
 }
 

@@ -52,6 +52,7 @@ final class Library: ObservableObject {
 
     init() {
         load()
+        loadLog()
         if ScreenshotMode.isActive {
             seedDemo()
         } else if !UserDefaults.standard.bool(forKey: "seededSample") {
@@ -86,10 +87,51 @@ final class Library: ObservableObject {
         init(from decoder: Decoder) throws { book = try? Book(from: decoder) }
     }
 
+    // MARK: - Saving
+
+    private let disk = DispatchQueue(label: "duo.library.save", qos: .utility)
+    private var pendingSave: DispatchWorkItem?
+
+    /// Writes the library shortly, off the main thread. Every page turn asks for this, and encoding a large library
+    /// each time was a hitch in the middle of the turn.
     private func save() {
-        if let data = try? JSONEncoder().encode(books) {
-            try? data.write(to: indexURL, options: .atomic)
-        }
+        pendingSave?.cancel()
+        let books = books, log = log, index = indexURL, journal = logURL
+        let work = DispatchWorkItem { Self.write(books, log, index: index, journal: journal) }
+        pendingSave = work
+        disk.asyncAfter(deadline: .now() + 0.8, execute: work)
+    }
+
+    /// Writes what is still waiting, before the app can be closed.
+    func flush() {
+        guard let work = pendingSave, !work.isCancelled else { return }
+        work.cancel()
+        pendingSave = nil
+        let books = books, log = log, index = indexURL, journal = logURL
+        disk.sync { Self.write(books, log, index: index, journal: journal) }
+    }
+
+    nonisolated private static func write(_ books: [Book], _ log: ReadingLog, index: URL, journal: URL) {
+        if let data = try? JSONEncoder().encode(books) { try? data.write(to: index, options: .atomic) }
+        if let data = try? JSONEncoder().encode(log) { try? data.write(to: journal, options: .atomic) }
+    }
+
+    // MARK: - Reading journal
+
+    @Published private(set) var log = ReadingLog()
+    private var logURL: URL { Self.booksDir.appendingPathComponent("reading-log.json") }
+
+    private func loadLog() {
+        guard let data = try? Data(contentsOf: logURL) else { return }
+        if let l = try? JSONDecoder().decode(ReadingLog.self, from: data) { log = l }
+    }
+
+    /// One page turned while reading on: counts for the journal and for the reading speed.
+    func recordTurn(_ book: Book, seconds: Double, share: Double, pages: Int) {
+        guard let i = books.firstIndex(where: { $0.id == book.id }) else { return }
+        books[i].recordPace(seconds: seconds, share: share)
+        log.add(seconds: 0, pages: pages, book: book.id)
+        save()
     }
 
     func fileURL(for book: Book) -> URL { Self.booksDir.appendingPathComponent(book.fileName) }
@@ -311,18 +353,60 @@ final class Library: ObservableObject {
         save()
     }
 
-    func update(_ book: Book, page: Int, offset: Int, pageCount: Int? = nil, readingSeconds: Double = 0) {
+    /// `lastVisible` is the last page on screen; in a spread it is ahead of `page` and may be the end of the book.
+    func update(_ book: Book, page: Int, offset: Int, pageCount: Int? = nil, readingSeconds: Double = 0, lastVisible: Int? = nil) {
         guard let i = books.firstIndex(where: { $0.id == book.id }) else { return }
-        if readingSeconds > 0 { books[i].readingSeconds += readingSeconds }
+        if readingSeconds > 0 {
+            books[i].readingSeconds += readingSeconds
+            log.add(seconds: readingSeconds, pages: 0, book: book.id)
+        }
         books[i].lastPage = page
         books[i].lastOffset = offset
         if let pc = pageCount, pc > 0 { books[i].pageCount = pc }
+        if books[i].finishedAt == nil, let pc = pageCount, pc > 2, lastVisible ?? page >= pc - 1 { books[i].finishedAt = Date() }
         save()
     }
 
     func addReadingTime(_ book: Book, seconds: Double) {
         guard seconds > 0, let i = books.firstIndex(where: { $0.id == book.id }) else { return }
         books[i].readingSeconds += seconds
+        log.add(seconds: seconds, pages: 0, book: book.id)
+        save()
+    }
+
+    /// Moves a book between the shelves by hand.
+    func setFinished(_ book: Book, _ finished: Bool) {
+        guard let i = books.firstIndex(where: { $0.id == book.id }) else { return }
+        books[i].finishedAt = finished ? Date() : nil
+        // A book read to its last page would otherwise go straight back to the finished shelf.
+        if !finished, books[i].shelf == .finished {
+            books[i].lastPage = 0
+            books[i].lastOffset = 0
+        }
+        save()
+    }
+
+    // MARK: - Marked passages
+
+    func addHighlight(_ book: Book, _ mark: Highlight) {
+        guard let i = books.firstIndex(where: { $0.id == book.id }) else { return }
+        var list = books[i].highlights ?? []
+        list.append(mark)
+        list.sort { ($0.page, $0.offset) < ($1.page, $1.offset) }
+        books[i].highlights = list
+        save()
+    }
+
+    func changeHighlight(_ book: Book, id: UUID, _ change: (inout Highlight) -> Void) {
+        guard let i = books.firstIndex(where: { $0.id == book.id }),
+              let j = books[i].highlights?.firstIndex(where: { $0.id == id }) else { return }
+        change(&books[i].highlights![j])
+        save()
+    }
+
+    func removeHighlight(_ book: Book, id: UUID) {
+        guard let i = books.firstIndex(where: { $0.id == book.id }) else { return }
+        books[i].highlights?.removeAll { $0.id == id }
         save()
     }
 

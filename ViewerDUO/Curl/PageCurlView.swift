@@ -42,11 +42,18 @@ struct PageCurlView: UIViewRepresentable {
         let single = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.singleTap(_:)))
         single.require(toFail: double)
         view.addGestureRecognizer(single)
+        // Held still, a finger picks up words (or the magnifying glass on a picture) instead of the sheet.
+        let press = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.longPress(_:)))
+        press.minimumPressDuration = 0.34
+        press.allowableMovement = 9
+        press.delegate = context.coordinator
+        view.addGestureRecognizer(press)
         context.coordinator.view = view
         // Hardware keyboard and VoiceOver turn pages through the same animated path as a tap.
         let c = controller
         view.onStep = { [weak c] direction in _ = c?.turn(direction: direction) }
         view.onActivate = { [weak c] in c?.onCenterTap?() }
+        view.onCommand = { [weak c] command in c?.onCommand?(command) }
         view.isAccessibilityElement = true
         view.accessibilityTraits = .adjustable
         view.accessibilityLabel = L10n.bookPage
@@ -166,6 +173,23 @@ struct PageCurlView: UIViewRepresentable {
             }
         }
 
+        func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+            guard g is UILongPressGestureRecognizer, let view else { return true }
+            // A finger resting on the outer margin is about to turn the page.
+            return controller.canPress(at: g.location(in: view))
+        }
+
+        @objc func longPress(_ g: UILongPressGestureRecognizer) {
+            guard let view else { return }
+            let p = g.location(in: view)
+            switch g.state {
+            case .began: controller.pressBegan(at: p)
+            case .changed: controller.pressMoved(to: p)
+            case .ended, .cancelled, .failed: controller.pressEnded()
+            default: break
+            }
+        }
+
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
             g is UIPinchGestureRecognizer || other is UIPinchGestureRecognizer
         }
@@ -182,12 +206,42 @@ struct PageCurlView: UIViewRepresentable {
     }
 }
 
+/// What a hardware keyboard can ask of the reader besides turning pages.
+enum ReaderCommand: String, CaseIterable {
+    case close, contents, search, bookmark, larger, smaller, back
+
+    var title: String {
+        switch self {
+        case .close: return L10n.back
+        case .contents: return L10n.chapters
+        case .search: return L10n.search
+        case .bookmark: return L10n.t("しおりを挟む・外す", "Toggle bookmark")
+        case .larger: return L10n.t("文字を大きく", "Larger text")
+        case .smaller: return L10n.t("文字を小さく", "Smaller text")
+        case .back: return L10n.t("元のページに戻る", "Return to previous page")
+        }
+    }
+
+    var key: (input: String, modifiers: UIKeyModifierFlags) {
+        switch self {
+        case .close: return (UIKeyCommand.inputEscape, [])
+        case .contents: return ("t", .command)
+        case .search: return ("f", .command)
+        case .bookmark: return ("d", .command)
+        case .larger: return ("+", .command)
+        case .smaller: return ("-", .command)
+        case .back: return ("[", .command)
+        }
+    }
+}
+
 /// MTKView that reports layout changes so the book can be re-fitted when the window resizes or folds.
 /// It also takes arrow keys / space from a hardware keyboard and VoiceOver's adjust gesture.
 final class CurlMTKView: MTKView {
     /// +1 turns forward in reading order, -1 back.
     var onStep: ((Int) -> Void)?
     var onActivate: (() -> Void)?
+    var onCommand: ((ReaderCommand) -> Void)?
     /// In a right-to-left book the left arrow key moves forward.
     var rightToLeft = false
 
@@ -230,7 +284,15 @@ final class CurlMTKView: MTKView {
             UIKeyCommand(action: #selector(keyBackward), input: UIKeyCommand.inputUpArrow),
         ]
         for c in commands { c.wantsPriorityOverSystemBehavior = true }
-        return commands
+        return commands + ReaderCommand.allCases.map { c in
+            UIKeyCommand(title: c.title, action: #selector(runCommand(_:)), input: c.key.input, modifierFlags: c.key.modifiers,
+                         propertyList: c.rawValue)
+        }
+    }
+
+    @objc private func runCommand(_ sender: UIKeyCommand) {
+        guard let name = sender.propertyList as? String, let command = ReaderCommand(rawValue: name) else { return }
+        onCommand?(command)
     }
 
     @objc private func keyLeft() { onStep?(rightToLeft ? 1 : -1) }

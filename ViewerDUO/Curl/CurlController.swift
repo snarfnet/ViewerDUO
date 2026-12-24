@@ -12,9 +12,21 @@ final class CurlController: ObservableObject {
     @Published private(set) var failed = false
     @Published private(set) var spread = false
     @Published private(set) var isTurning = false
+    /// Where the reader was before the last jump, while it is still worth offering a way back.
+    @Published private(set) var returnPoint: ReturnPoint?
+
+    struct ReturnPoint: Equatable {
+        let page: Int
+        let offset: Int
+    }
 
     let engine = CurlEngine()
     let renderQueue = DispatchQueue(label: "duo.render", qos: .userInitiated)
+    /// Selection, spoken words, search hits: everything shown above the page while it lies still.
+    let ink = PageInk()
+    /// Marker and ribbons, drawn into the page itself.
+    let decor = PageDecor()
+    private(set) lazy var thumbs = ThumbnailStore(queue: renderQueue, decor: decor)
     private(set) var source: PageSource?
     private(set) var renderer: CurlRenderer?
     private(set) var store: PageTextureStore?
@@ -46,6 +58,23 @@ final class CurlController: ObservableObject {
     var onTurnBegan: (() -> Void)?
     var onTurnCommitted: (() -> Void)?
     var onBlocked: (() -> Void)?
+    /// A marked passage was tapped.
+    var onMarkTapped: ((UUID) -> Void)?
+    var onCommand: ((ReaderCommand) -> Void)?
+    var tapMode: TapMode = .sides
+
+    /// Word positions of the pages on screen, dropped whenever the book is laid out again.
+    var textMaps: [Int: PageTextMap] = [:]
+    /// What the long press under way is doing.
+    var press: Press = .none
+    /// The page being drawn large for the magnifying glass.
+    var lensPage: Int?
+
+    private var turnsSinceJump = 0
+    /// A jump asked for while the text was being laid out; carried out as soon as the pages are known.
+    private var queuedOffset: Int?
+    /// The source whose empty border has been measured.
+    private weak var measuredSource: AnyObject?
 
     init() {
         engine.onPageChanged = { [weak self] p in
@@ -54,8 +83,12 @@ final class CurlController: ObservableObject {
             self.prefetch()
         }
         engine.onTurnCommitted = { [weak self] in
-            self?.isTurning = false
-            self?.onTurnCommitted?()
+            guard let self else { return }
+            self.isTurning = false
+            self.turnsSinceJump += 1
+            // Whoever reads on from the new place no longer needs the way back.
+            if self.turnsSinceJump > 7, self.returnPoint != nil { self.returnPoint = nil }
+            self.onTurnCommitted?()
         }
     }
 
@@ -74,6 +107,9 @@ final class CurlController: ObservableObject {
         isLoading = true
         failed = false
         source = nil
+        queuedOffset = nil
+        returnPoint = nil
+        dropPageState()
         engine.cancelTurn()
         let format = book.format
         let id = book.id
@@ -140,8 +176,9 @@ final class CurlController: ObservableObject {
     func attach(renderer: CurlRenderer, view: MTKView) {
         self.renderer = renderer
         self.view = view
-        let s = PageTextureStore(renderer: renderer, queue: renderQueue)
+        let s = PageTextureStore(renderer: renderer, queue: renderQueue, decor: decor)
         s.onReady = { [weak self] in self?.requestDraw() }
+        s.ribbonOnLeft = { [weak self] in self?.isLeftPage($0) ?? false }
         store = s
         relayout(force: true)
     }
@@ -188,14 +225,48 @@ final class CurlController: ObservableObject {
 
     private var lastLayoutKey = ""
 
+    /// Text can be printed on paper of any shape: a slim paperback on a phone, a squarer page in an open spread.
+    /// Pictures and PDFs bring their own shape.
+    private func pageAspect(spread: Bool) -> CGFloat {
+        guard let source else { return 1.45 }
+        guard source.isReflowable else { return source.aspect(for: style) }
+        let w = spread ? (viewSize.width - hingeGap) / 2 - 14 : viewSize.width - 28
+        return min(max((viewSize.height - 28) / max(1, w), 1.36), 1.64)
+    }
+
+    /// Forgets everything that depends on where the words are on the page.
+    private func dropPageState() {
+        textMaps.removeAll()
+        press = .none
+        ink.clear()
+    }
+
+    /// Cutting the empty border needs a look at the pages first. The book stays readable meanwhile and settles once it is done.
+    private func measureMarginsIfNeeded(_ source: PageSource) {
+        guard style.trimMargins, !source.isReflowable, measuredSource !== source else { return }
+        let token = loadToken
+        renderQueue.async { [weak self] in
+            source.measureMargins()
+            DispatchQueue.main.async {
+                guard let self, token == self.loadToken, self.measuredSource !== source else { return }
+                self.measuredSource = source
+                self.store?.invalidate()
+                self.relayout(force: true)
+            }
+        }
+    }
+
     private func relayout(force: Bool) {
         guard viewSize.width > 10, viewSize.height > 10 else { return }
-        let aspect = source?.aspect ?? 1.45
         let sp = effectiveSpread
+        let aspect = pageAspect(spread: sp)
         let layout = BookLayout.make(viewSize: viewSize, spread: sp, rtl: rightToLeft, aspect: aspect, hingeX: sp ? hingeX : nil, hingeGap: sp ? hingeGap : 0)
         let key = "\(layout.pageSize)-\(sp)-\(rightToLeft)-\(style.fontSize)-\(style.font)-\(style.lineSpacing)-\(style.margin)-\(style.vertical)-\(style.paper.id)-\(style.trimMargins)-\(displayScale)-\(coverAlone)-\(slideMode)"
         guard force || key != lastLayoutKey || layout != engine.layout else { return }
+        // Ribbons hang on the outer edge, so they change sides with the binding.
+        let sidesChanged = sp != engine.layout.spread || rightToLeft != engine.layout.rtl || coverAlone != engine.coverAlone
         lastLayoutKey = key
+        dropPageState()
         engine.cancelTurn()
         resetSlide()
         isTurning = false
@@ -206,6 +277,8 @@ final class CurlController: ObservableObject {
             requestDraw()
             return
         }
+        if sidesChanged { store?.invalidate() }
+        measureMarginsIfNeeded(source)
         if source.isReflowable {
             let pending = pendingStart?.0
             let currentPage = page
@@ -223,12 +296,15 @@ final class CurlController: ObservableObject {
                 DispatchQueue.main.async {
                     guard let self, token == self.loadToken else { return }
                     self.pendingStart = nil
+                    let target = self.queuedOffset.map { source.page(forOffset: $0) } ?? newPage
+                    self.queuedOffset = nil
                     self.pageCount = count
                     self.chapters = chapters
                     self.engine.pageCount = count
-                    self.page = min(max(0, newPage), count - 1)
+                    self.page = min(max(0, target), count - 1)
                     self.engine.page = self.page
                     self.store?.configure(source: source, pageSize: size, scale: self.displayScale, style: st)
+                    self.thumbs.configure(source: source, pageSize: size, style: st)
                     self.isLoading = false
                     self.prefetch()
                     self.requestDraw()
@@ -236,6 +312,7 @@ final class CurlController: ObservableObject {
             }
         } else {
             store?.configure(source: source, pageSize: layout.pageSize, scale: displayScale, style: style)
+            thumbs.configure(source: source, pageSize: layout.pageSize, style: style)
             isLoading = false
             prefetch()
             requestDraw()
@@ -246,6 +323,15 @@ final class CurlController: ObservableObject {
         store?.prefetch(engine.neededPages)
     }
 
+    /// The GPU is off limits while the app is in the background, and reading aloud goes on there.
+    func setForeground(_ active: Bool) {
+        store?.paused = !active
+        if active {
+            prefetch()
+            requestDraw()
+        }
+    }
+
     func requestDraw() {
         view?.setNeedsDisplay()
     }
@@ -253,8 +339,13 @@ final class CurlController: ObservableObject {
     // MARK: - Navigation
 
     func goTo(page target: Int) {
-        guard !isLoading else { return }
+        guard !isLoading else {
+            // The text is being laid out again and page numbers are about to change; keep the place, not the number.
+            if let source, source.isReflowable { queuedOffset = source.offset(forPage: target) }
+            return
+        }
         let p = min(max(0, target), pageCount - 1)
+        ink.clear()
         engine.cancelTurn()
         resetSlide()
         isTurning = false
@@ -266,12 +357,33 @@ final class CurlController: ObservableObject {
 
     func goTo(offset: Int) {
         guard let source, source.isReflowable else { goTo(page: offset); return }
+        guard !isLoading else { queuedOffset = offset; return }
         goTo(page: source.page(forOffset: offset))
+    }
+
+    /// Moves to another part of the book and remembers the way back.
+    func jump(page target: Int, offset: Int? = nil) {
+        let from = page
+        if !isLoading { returnPoint = ReturnPoint(page: from, offset: currentOffset) }
+        turnsSinceJump = 0
+        if let offset, sourceIsReflowable { goTo(offset: offset) } else { goTo(page: target) }
+        if !isLoading, abs(page - from) < 2 { returnPoint = nil }
+    }
+
+    func returnFromJump() {
+        guard let r = returnPoint else { return }
+        returnPoint = nil
+        if sourceIsReflowable { goTo(offset: r.offset) } else { goTo(page: r.page) }
+    }
+
+    func forgetReturnPoint() {
+        if returnPoint != nil { returnPoint = nil }
     }
 
     /// Animated turn in the reading direction (+1) or back (-1).
     func turn(direction: Int) -> Bool {
         guard !isLoading, !engine.isTurning else { return false }
+        ink.clear()
         if slideMode {
             guard slideAnim == nil, !slideDragging else { return false }
             guard direction > 0 ? engine.canGoForward : engine.canGoBackward else {
@@ -299,6 +411,12 @@ final class CurlController: ObservableObject {
     // MARK: - Gestures (called by the view coordinator)
 
     func panBegan(at screen: CGPoint) -> Bool {
+        if ink.selection != nil {
+            // The first touch outside a selection only lets go of it.
+            ink.clear()
+            return false
+        }
+        ink.clear()
         if slideMode {
             guard !isLoading, slideAnim == nil else { return false }
             slideDragging = true
@@ -353,15 +471,28 @@ final class CurlController: ObservableObject {
 
     func tap(at screen: CGPoint) {
         guard !isLoading else { return }
+        if ink.selection != nil {
+            ink.clear()
+            return
+        }
+        if let id = mark(at: screen) {
+            onMarkTapped?(id)
+            return
+        }
+        guard tapMode != .controls else {
+            onCenterTap?()
+            return
+        }
+        let back = tapMode == .forward ? 1 : -1
         let layout = engine.layout
         let p = layout.local(from: screen, flip: layout.baseFlip)
         let pw = layout.pageSize.width
         if layout.spread {
             if p.x > pw * 0.72 { _ = turn(direction: 1); return }
-            if p.x < -pw * 0.72 { _ = turn(direction: -1); return }
+            if p.x < -pw * 0.72 { _ = turn(direction: back); return }
         } else {
             if p.x > pw * 0.78 { _ = turn(direction: 1); return }
-            if p.x < pw * 0.22 { _ = turn(direction: -1); return }
+            if p.x < pw * 0.22 { _ = turn(direction: back); return }
         }
         onCenterTap?()
     }
@@ -578,9 +709,12 @@ final class CurlController: ObservableObject {
         guard let source else { completion(nil); return }
         let size = engine.layout.pageSize
         let st = style
+        let decor = decor, left = isLeftPage(page)
         renderQueue.async {
-            let img = source.render(page: page, size: size, scale: 3, style: st)
-            DispatchQueue.main.async { completion(img.map { UIImage(cgImage: $0) }) }
+            let img = source.render(page: page, size: size, scale: 3, style: st).map {
+                ThumbnailStore.decorated($0, page: page, source: source, decor: decor, size: size, style: st, ribbonLeft: left)
+            }
+            DispatchQueue.main.async { completion(img) }
         }
     }
 
