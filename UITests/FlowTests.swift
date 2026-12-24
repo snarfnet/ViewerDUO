@@ -86,7 +86,8 @@ final class FlowTests: XCTestCase {
     private func go(to chapter: String) {
         showControls()
         tap("目次")
-        let row = button(chapter)
+        // The line in the list begins with the chapter; the title above the page only ends with the one being read.
+        let row = book(chapter)
         XCTAssertTrue(row.waitForExistence(timeout: 6), "no chapter \(chapter) in the list")
         snap("contents")
         row.tap()
@@ -256,11 +257,12 @@ final class FlowTests: XCTestCase {
         snap("larger")
         for _ in 0..<4 { button("文字を小さく").tap() }
         wait("the old number of pages", 15) { place().count == before }
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
-        let top = button("文字を大きく")
-        if top.exists {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.56)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.99)))
-        }
+        // The panel is pulled down by its upper edge. A tap above it would not do: there the page stays the page.
+        let row = button("文字を大きく").frame
+        let edge = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.midX, dy: row.minY - 92))
+        edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.99)))
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        if button("文字を大きく").exists { button("文字を大きく").swipeDown(velocity: .fast) }
         wait("the panel to go") { !button("文字を大きく").exists }
 
         showControls()
