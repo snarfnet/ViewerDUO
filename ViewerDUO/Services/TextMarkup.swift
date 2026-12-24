@@ -28,6 +28,31 @@ enum TextMarkup {
         var ends: [(range: NSRange, up: Int)] = []
     }
 
+    /// The words of a text file, whatever encoding it is in. A few damaged bytes must not turn the whole book into gibberish.
+    static func decode(_ data: Data) -> String {
+        let bom = [UInt8](data.prefix(2))
+        let utf16 = bom == [0xFF, 0xFE] || bom == [0xFE, 0xFF]
+        let text = (utf16 ? String(data: data, encoding: .utf16) : nil)
+            ?? String(data: data, encoding: .utf8)
+            ?? String(data: data, encoding: .shiftJIS)
+            ?? String(data: data, encoding: .japaneseEUC)
+            ?? damaged(data)
+            ?? String(decoding: data, as: UTF8.self)
+        return text.hasPrefix("\u{FEFF}") ? String(text.dropFirst()) : text
+    }
+
+    /// The likeliest encoding, with a mark in place of what cannot be read.
+    private static func damaged(_ data: Data) -> String? {
+        #if canImport(Darwin)
+        var text: NSString?
+        let likely = [String.Encoding.utf8, .shiftJIS, .japaneseEUC].map { NSNumber(value: $0.rawValue) }
+        let encoding = NSString.stringEncoding(for: data, encodingOptions: [.suggestedEncodingsKey: likely, .allowLossyKey: true], convertedString: &text, usedLossyConversion: nil)
+        return encoding == 0 ? nil : text as String?
+        #else
+        return nil
+        #endif
+    }
+
     private static let rubyPattern = try! NSRegularExpression(pattern: "｜|《([^》]{0,40})》")
     private static let notePattern = try! NSRegularExpression(pattern: "［＃([^］]{0,80})］")
     private static let quotedNote = try! NSRegularExpression(pattern: "^「(.+)」(に|は)(.+)$")
