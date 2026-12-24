@@ -90,6 +90,40 @@ final class FlowTests: XCTestCase {
         wait("the list to close") { !button("完了").exists }
     }
 
+    // MARK: - Classics
+
+    /// From the first words of a book to its first page. Needs the network, as it does for every reader.
+    func testClassics() {
+        tap("名作文庫")
+        let title = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "書き出しで出会う")).firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 10), "the classics did not open")
+        snap("classics")
+        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        wait("the slip to turn over") { button("」を読む").exists }
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        snap("turned")
+
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "no search field")
+        field.tap()
+        field.typeText("はしれめろす")
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "走れメロス", "太宰治")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "走れメロス was not found by its reading")
+        snap("found")
+        row.tap()
+        wait("the page of the work") { button("本棚に置く").isHittable }
+        snap("work")
+        tap("本棚に置く")
+        wait("the work to be fetched", 60) { button("本棚にあります").exists }
+        tap("「走れメロス」を読む")
+        wait("the book to open", 20) { paper.exists && place().count > 2 }
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        snap("opened")
+        close()
+        XCTAssertTrue(book("走れメロス").exists, "the work stands on the shelf")
+        snap("shelf")
+    }
+
     // MARK: - Reading
 
     func testTurning() {

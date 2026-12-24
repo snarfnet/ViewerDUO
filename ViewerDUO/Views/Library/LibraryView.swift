@@ -561,6 +561,13 @@ struct LibraryView: View {
         case "series": DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { series = arrange().items.first { $0.isSeries } }
         case "shelf": filter = .finished
         case "classics", "classics_back": classics = ClassicsDoor()
+        case "classics_read":
+            // All the way from the library's site to the first page.
+            guard let o = ClassicsRoom.openings(ClassicsRoom.home).first(where: { ["aozora:43737", "standard:jane-austen/pride-and-prejudice"].contains($0.id) }) else { return }
+            Task {
+                guard let book = await room.fetch(o.work, into: library) else { return }
+                open(book, from: OpeningCard.slot, in: geo)
+            }
         case "classics_search": classics = ClassicsDoor(query: L10n.t("漱石", "dickens"))
         case "classics_work", "classics_series", "classics_author":
             // The page of a work needs nothing but its name; the rest comes from the catalogue.

@@ -8,6 +8,7 @@ classics_search
 classics_work
 classics_series
 classics_author
+classics_read
 journal
 series
 settings
@@ -36,6 +37,7 @@ en_library -screenshot library -AppleLanguages (en) -AppleLocale en_US
 en_daily -screenshot daily -AppleLanguages (en) -AppleLocale en_US
 en_classics -screenshot classics -AppleLanguages (en) -AppleLocale en_US
 en_classics_work -screenshot classics_work -AppleLanguages (en) -AppleLocale en_US
+en_classics_read -screenshot classics_read -AppleLanguages (en) -AppleLocale en_US
 en_journal -screenshot journal -AppleLanguages (en) -AppleLocale en_US
 en_quiet -screenshot quiet -AppleLanguages (en) -AppleLocale en_US
 en_title -screenshot title -AppleLanguages (en) -AppleLocale en_US
