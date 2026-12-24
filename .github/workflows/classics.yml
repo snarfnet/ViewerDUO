@@ -1,0 +1,23 @@
+name: Classics
+# Can the works named in the app still be fetched? Runs when the lists change, or by hand.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['improve/**', 'dev/**']
+    paths: ['ViewerDUO/Resources/openings_*.tsv', 'scripts/check_classics.py', '.github/workflows/classics.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  links:
+    name: links (${{ matrix.list }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        list: [ja, en]
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -u scripts/check_classics.py ${{ matrix.list }}
