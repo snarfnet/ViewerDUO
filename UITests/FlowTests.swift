@@ -90,6 +90,36 @@ final class FlowTests: XCTestCase {
         wait("the list to close") { !button("完了").exists }
     }
 
+    // MARK: - From outside
+
+    /// A long press on the icon leads straight back to the page.
+    func testFromTheIcon() {
+        open(guide)
+        at(0.96, 0.5).tap()
+        wait("the second page") { place().page > 1 }
+        let page = place().page
+        close()
+        XCUIDevice.shared.press(.home)
+        let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let icon = home.icons["Viewer DUO"].firstMatch
+        XCTAssertTrue(icon.waitForExistence(timeout: 10), "no icon")
+        for _ in 0..<3 where !icon.isHittable {
+            home.swipeLeft()
+            RunLoop.current.run(until: Date().addingTimeInterval(1))
+        }
+        icon.press(forDuration: 1.5)
+        let item = home.buttons.matching(NSPredicate(format: "label CONTAINS %@", guide)).firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 6), "the book is not in the icon's menu")
+        stop += 1
+        let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        picture.name = String(format: "%02d_icon_menu", stop)
+        picture.lifetime = .keepAlways
+        add(picture)
+        item.tap()
+        wait("the book to open where it was left", 20) { paper.exists && place().page == page }
+        snap("straight_in")
+    }
+
     // MARK: - Classics
 
     /// From the first words of a book to its first page. Needs the network, as it does for every reader.

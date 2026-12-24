@@ -1,8 +1,10 @@
+import CoreSpotlight
 import SwiftUI
 import UIKit
 
 @main
 struct ViewerDUOApp: App {
+    @UIApplicationDelegateAdaptor(AppDoorman.self) private var doorman
     @StateObject private var library = Library()
     @StateObject private var settings = DuoSettings()
     @Environment(\.scenePhase) private var scenePhase
@@ -16,10 +18,14 @@ struct ViewerDUOApp: App {
                 .onOpenURL { url in
                     Task { await library.importAndOpen(url) }
                 }
+                .onContinueUserActivity(CSSearchableItemActionType) { Doorway.shared.ask($0) }
                 .onChange(of: scenePhase, initial: true) { _, phase in
                     // The windows follow the desk, not the device, so the device's own light or dark is asked of the screen.
                     if phase == .active { settings.systemIsDark = Self.deviceIsDark }
-                    if phase == .background { library.flush() }
+                    if phase == .background {
+                        library.flush()
+                        Doorway.shared.update(library.books)
+                    }
                 }
         }
     }

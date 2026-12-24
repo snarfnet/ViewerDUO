@@ -130,6 +130,10 @@ struct LibraryView: View {
                 putAwaySheets()
                 if opened != nil { change(to: b) } else { open(b, from: slot(of: b), in: geo) }
             }
+            .onReceive(Doorway.shared.$wish.compactMap { $0 }) { wish in
+                // The wish is announced a moment before it is kept.
+                DispatchQueue.main.async { grant(wish, geo) }
+            }
             .onAppear { showDemo(geo) }
             .sheet(item: $series) { item in
                 SeriesSheet(item: item) { act($0, geo) }
@@ -479,6 +483,20 @@ struct LibraryView: View {
         renameTarget = nil
         showComparison = false
         typing = false
+    }
+
+    /// Somebody came in through the icon's menu or the search of the device.
+    private func grant(_ wish: Doorway.Wish, _ geo: GeometryProxy) {
+        Doorway.shared.wish = nil
+        switch wish {
+        case .book(let id):
+            guard opened?.book.id != id else { return }
+            library.pendingOpen = library.book(withID: id)
+        case .classics:
+            putAwaySheets()
+            if opened != nil { close(in: geo) }
+            afterSheet { classics = ClassicsDoor() }
+        }
     }
 
     // MARK: - Opening and closing
