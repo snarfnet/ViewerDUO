@@ -118,7 +118,8 @@ extension View {
         alert(L10n.t("本を取りに行けませんでした", "Could not fetch the book"), isPresented: Binding(get: { showing && room.trouble != nil }, set: { if !$0 { room.trouble = nil } })) {
             Button(L10n.ok, role: .cancel) {}
         } message: {
-            Text(room.trouble?.words ?? "")
+            // The pictures taken on CI also say what the network answered.
+            Text((room.trouble?.words ?? "") + (ScreenshotMode.isActive ? "\n" + ClassicFetcher.lastTrouble : ""))
         }
         .sheet(item: Binding(get: { showing ? room.handover : nil }, set: { if $0 == nil { room.finish(nil) } })) { HandoverView(work: $0.work) }
     }

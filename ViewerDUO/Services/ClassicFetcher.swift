@@ -14,18 +14,30 @@ enum ClassicFetcher {
 
     /// For Aozora Bunko, which offers plain files. Standard Ebooks hands its books over in person.
     static func fetch(_ work: Classic) async throws -> File {
-        for address in work.addresses {
-            do {
-                let (data, response) = try await URLSession.shared.data(for: URLRequest(url: address, timeoutInterval: 25))
-                if (response as? HTTPURLResponse)?.statusCode == 200, let file = file(from: data, of: work.home) { return file }
-            } catch let e as URLError where [.notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff].contains(e.code) {
-                throw Trouble.offline
-            } catch {
-                // The next address may do.
+        // A line that drops for a moment, on a train or between two networks, is worth one more try before giving up.
+        for attempt in 0..<2 {
+            var dropped = false
+            for address in work.addresses {
+                do {
+                    let (data, response) = try await URLSession.shared.data(for: URLRequest(url: address, timeoutInterval: 25))
+                    if (response as? HTTPURLResponse)?.statusCode == 200, let file = file(from: data, of: work.home) { return file }
+                    lastTrouble = "\(address.host ?? "?"): \((response as? HTTPURLResponse)?.statusCode ?? 0), \(data.count) bytes"
+                } catch let e as URLError where [.notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff].contains(e.code) {
+                    throw Trouble.offline
+                } catch {
+                    // The next address may do.
+                    dropped = true
+                    lastTrouble = "\(address.host ?? "?"): \((error as? URLError).map { "\($0.code.rawValue)" } ?? "\(error)")"
+                }
             }
+            guard dropped, attempt == 0 else { break }
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
         }
         throw Trouble.missing
     }
+
+    /// Why the last work did not arrive, for whoever looks into it; readers are told in plain words.
+    private(set) static var lastTrouble = ""
 
     /// What has arrived, if it is a book at all and not a page that says something went wrong.
     static func file(from data: Data, of home: Classic.Home) -> File? {
