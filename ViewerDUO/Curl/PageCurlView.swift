@@ -161,7 +161,8 @@ struct PageCurlView: UIViewRepresentable {
                 if panActive { controller.panMoved(to: p) }
             case .ended, .cancelled, .failed:
                 if panActive {
-                    controller.panEnded(velocity: g.velocity(in: view))
+                    // A drag the system broke off was no flick: the page goes to whichever side it is nearer to.
+                    controller.panEnded(velocity: g.state == .ended ? g.velocity(in: view) : .zero)
                 }
                 panActive = false
             default:
