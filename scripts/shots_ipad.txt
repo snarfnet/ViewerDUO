@@ -1,4 +1,8 @@
 # name [launch arguments]
 library
+journal
 reader
+quiet
 look
+select
+en_library -screenshot library -AppleLanguages (en) -AppleLocale en_US

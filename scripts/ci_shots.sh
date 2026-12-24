@@ -30,7 +30,7 @@ xcrun simctl install "$DEVICE" "$APP" || exit 1
 
 preview() {
   local file=$1 name=$2
-  sips -Z 900 -s format jpeg -s formatOptions 50 "$file" --out /tmp/preview.jpg >/dev/null 2>&1 || return
+  sips -Z 1100 -s format jpeg -s formatOptions 50 "$file" --out /tmp/preview.jpg >/dev/null 2>&1 || return
   echo "IMG-BEGIN $name"
   base64 -b 1000 -i /tmp/preview.jpg
   echo "IMG-END"

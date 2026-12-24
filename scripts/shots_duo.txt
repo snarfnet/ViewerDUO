@@ -1,6 +1,10 @@
 # name [launch arguments]
 library
 reader
+quiet
+journal
+look
+listen
 slide
 comparison
 tabletop -screenshot quiet -fold desk

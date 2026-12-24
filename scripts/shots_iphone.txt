@@ -1,7 +1,22 @@
 # name [launch arguments]
 library
+journal
+series
+settings
 reader
 quiet
 select
 look
 listen
+speak
+chapters
+pages
+marks
+guide
+finished
+scrub
+card
+en_library -screenshot library -AppleLanguages (en) -AppleLocale en_US
+en_journal -screenshot journal -AppleLanguages (en) -AppleLocale en_US
+en_quiet -screenshot quiet -AppleLanguages (en) -AppleLocale en_US
+en_look -screenshot look -AppleLanguages (en) -AppleLocale en_US
