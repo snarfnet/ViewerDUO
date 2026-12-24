@@ -248,7 +248,7 @@ final class CurlEngine {
     }
 
     /// Full automatic turn (tap on an edge or a button).
-    func autoTurn(direction: Int, now: CFTimeInterval = CACurrentMediaTime()) -> Bool {
+    func autoTurn(direction: Int, duration: CFTimeInterval = 0.62, now: CFTimeInterval = CACurrentMediaTime()) -> Bool {
         let pw = layout.pageSize.width
         let ph = layout.pageSize.height
         // Pick a screen point on the correct side so beginTurn resolves the geometry.
@@ -256,7 +256,7 @@ final class CurlEngine {
         let sx = layout.spineX + (direction > 0 ? pw * 0.9 : -pw * 0.9) * flip
         let screen = CGPoint(x: layout.spread ? sx : layout.spineX + (direction > 0 ? pw * 0.9 : pw * 0.1) * flip, y: layout.top + ph * 0.92)
         guard beginTurn(direction: direction, at: screen, auto: true), var t = turn else { return false }
-        t.anim = Animation(from: t.start, to: t.target, startTime: now, duration: 0.62, arc: ph * 0.22, completes: true)
+        t.anim = Animation(from: t.start, to: t.target, startTime: now, duration: duration, arc: ph * 0.22, completes: true)
         turn = t
         return true
     }

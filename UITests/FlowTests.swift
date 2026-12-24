@@ -193,6 +193,17 @@ final class FlowTests: XCTestCase {
         RunLoop.current.run(until: Date().addingTimeInterval(1))
         XCTAssertEqual(place().page, from, "a page let go early falls back")
 
+        // Turned over and held there, the page is followed by others until the finger goes up.
+        at(0.92, 0.6).press(forDuration: 0.05, thenDragTo: at(0.12, 0.6), withVelocity: .default, thenHoldForDuration: 3.5)
+        wait("more pages to follow") { place().page > from + 4 }
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        let far = place().page
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertEqual(place().page, far, "the pages stop when the finger is lifted")
+        snap("riffled")
+        tap("\(from)ページに戻る")
+        wait("the page where the riffle began") { place().page == from }
+
         at(0.5, 0.5).tap()
         wait("a tap in the middle to bring the controls back") { button("ライブラリへ戻る").isHittable }
         go(to: "第四章")

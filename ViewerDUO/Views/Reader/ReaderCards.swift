@@ -12,6 +12,8 @@ struct GestureGuide: View {
         [
             ("hand.draw", slide ? L10n.t("なぞって、送る", "Swipe to slide") : L10n.t("なぞって、めくる", "Drag to turn"),
              L10n.t("端を軽くたたいても次のページへ", "Or tap an edge for the next page")),
+            ("book.pages", L10n.t("めくった指を、そのまま", "Turn a page and stay"),
+             L10n.t("離すまで、パラパラと先へめくれます", "More pages follow until you lift your finger")),
             ("hand.tap", L10n.t("真ん中をたたく", "Tap the middle"), L10n.t("目次・見た目・読み上げなどの操作を表示", "Shows contents, look, listening and more")),
             ("highlighter", L10n.t("文字を長押し", "Touch and hold words"), L10n.t("マーカー、メモ、辞書、翻訳、一節カード", "Marker, notes, dictionary, translation, quote cards")),
             ("magnifyingglass", L10n.t("絵を長押し", "Touch and hold a picture"), L10n.t("虫めがねで細部をのぞく", "A magnifying glass for the details")),

@@ -87,7 +87,7 @@ final class CurlController: ObservableObject {
     var onMoved: ((Move) -> Void)?
 
     enum Move {
-        case turn(Int)
+        case turn(Int, pace: CFTimeInterval? = nil)
         case jump(pages: Int)
     }
 
@@ -95,6 +95,24 @@ final class CurlController: ObservableObject {
     private var queuedTurn: (direction: Int, following: Bool)?
     /// Nor is a swipe that begins while the last page is still going over: it takes hold of its own page once that one lies flat.
     private var waitingPan: (start: CGPoint, now: CGPoint, velocity: CGPoint?)?
+
+    /// Pages running on by themselves because the finger stayed down after turning one.
+    private struct Riffle {
+        let id = UUID()
+        let direction: Int
+        let start: ReturnPoint
+        var count = 0
+        /// The next pages have not been printed yet.
+        var waiting = false
+    }
+    private var riffle: Riffle? { didSet { if riffling != (riffle != nil) { riffling = riffle != nil } } }
+    @Published private(set) var riffling = false
+    /// Where the finger lies still, with its page turned over.
+    private var rest: (point: CGPoint, work: DispatchWorkItem)?
+
+    /// The open page was not turned to; the reader leapt here or let the pages run.
+    private(set) var leapt = false
+    private var lastOfRiffle = false
 
     private var turnsSinceJump = 0
     /// A jump asked for while the text was being laid out; carried out as soon as the pages are known.
@@ -106,6 +124,8 @@ final class CurlController: ObservableObject {
         engine.onPageChanged = { [weak self] p in
             guard let self else { return }
             let from = self.page
+            self.leapt = self.riffle != nil || self.lastOfRiffle
+            self.lastOfRiffle = false
             self.page = p
             self.prefetch()
             self.onPageTurned?(from, p)
@@ -228,7 +248,11 @@ final class CurlController: ObservableObject {
         self.renderer = renderer
         self.view = view
         let s = PageTextureStore(renderer: renderer, queue: renderQueue, decor: decor)
-        s.onReady = { [weak self] in self?.requestDraw() }
+        s.onReady = { [weak self] in
+            guard let self else { return }
+            self.requestDraw()
+            if self.riffle?.waiting == true { _ = self.runOn() }
+        }
         s.ribbonOnLeft = { [weak self] in self?.isLeftPage($0) ?? false }
         store = s
         relayout(force: true)
@@ -296,6 +320,9 @@ final class CurlController: ObservableObject {
     private func forgetWaiting() {
         queuedTurn = nil
         waitingPan = nil
+        rest?.work.cancel()
+        rest = nil
+        riffle = nil
     }
 
     /// Cutting the empty border needs a look at the pages first. The book stays readable meanwhile and settles once it is done.
@@ -425,6 +452,7 @@ final class CurlController: ObservableObject {
         let from = page
         if !isLoading { returnPoint = ReturnPoint(page: from, offset: currentOffset) }
         turnsSinceJump = 0
+        leapt = true
         if let offset, sourceIsReflowable { goTo(offset: offset) } else { goTo(page: target) }
         if !isLoading, abs(page - from) < 2 { returnPoint = nil }
         if page != from { onMoved?(.jump(pages: page - from)) }
@@ -434,6 +462,7 @@ final class CurlController: ObservableObject {
         guard let r = returnPoint else { return }
         let from = page
         returnPoint = nil
+        leapt = true
         if sourceIsReflowable { goTo(offset: r.offset) } else { goTo(page: r.page) }
         if page != from { onMoved?(.jump(pages: page - from)) }
     }
@@ -441,10 +470,12 @@ final class CurlController: ObservableObject {
     /// Does what the book beside this one just did.
     func follow(_ move: Move) {
         switch move {
-        case .turn(let direction):
+        case .turn(let direction, let pace):
             onTouchTurn?()
-            _ = turn(direction: direction, following: true)
-        case .jump(let pages): goTo(page: page + pages)
+            _ = turn(direction: direction, following: true, pace: pace)
+        case .jump(let pages):
+            leapt = true
+            goTo(page: page + pages)
         }
     }
 
@@ -453,8 +484,8 @@ final class CurlController: ObservableObject {
     }
 
     /// Animated turn in the reading direction (+1) or back (-1). `following`: another book was turned, this one goes along
-    /// without passing the move on or complaining at its last page.
-    func turn(direction: Int, following: Bool = false) -> Bool {
+    /// without passing the move on or complaining at its last page. `pace`: seconds it may take, if not the usual time.
+    func turn(direction: Int, following: Bool = false, pace: CFTimeInterval? = nil) -> Bool {
         guard !isLoading else { return false }
         if engine.isAnimating || slideAnim != nil {
             queuedTurn = (direction, following)
@@ -470,13 +501,13 @@ final class CurlController: ObservableObject {
                 return false
             }
             isTurning = true
-            began(direction, following: following)
-            animateSlide(step: direction)
+            began(direction, following: following, pace: pace)
+            animateSlide(step: direction, pace: pace)
             return true
         }
-        if engine.autoTurn(direction: direction) {
+        if pace.map({ engine.autoTurn(direction: direction, duration: $0) }) ?? engine.autoTurn(direction: direction) {
             isTurning = true
-            began(direction, following: following)
+            began(direction, following: following, pace: pace)
             startAnimating()
             return true
         }
@@ -484,10 +515,10 @@ final class CurlController: ObservableObject {
         return false
     }
 
-    private func began(_ direction: Int, following: Bool) {
+    private func began(_ direction: Int, following: Bool, pace: CFTimeInterval? = nil) {
         guard !following else { return }
-        onTurnBegan?()
-        onMoved?(.turn(direction))
+        if riffle == nil { onTurnBegan?() }
+        onMoved?(.turn(direction, pace: pace))
     }
 
     private func blocked(_ direction: Int) {
@@ -504,6 +535,7 @@ final class CurlController: ObservableObject {
 
     /// What was asked for during the last turn. True if there is something to animate again.
     private func goOn() -> Bool {
+        if riffle != nil { return runOn() }
         if turnQueued() {
             if waitingPan != nil { hurry() }
             return true
@@ -522,6 +554,79 @@ final class CurlController: ObservableObject {
         queuedTurn = nil
         guard direction > 0 ? engine.canGoForward : engine.canGoBackward else { return false }
         return turn(direction: direction, following: following)
+    }
+
+    // MARK: - Riffling
+
+    /// Called while a page follows the finger. When it has gone over and the finger stays where it is, more pages follow.
+    private func watchForRest(at screen: CGPoint) {
+        var direction = 1, over = false
+        if slideDragging {
+            direction = slideOffset < 0 ? 1 : -1
+            over = abs(slideOffset) > slideSpan * 0.45
+        } else if let t = engine.turn, t.anim == nil {
+            direction = t.direction
+            over = (t.target.x < 0 ? -t.finger.x : t.finger.x) > engine.layout.pageSize.width * 0.5
+        }
+        if let r = rest, over, hypot(screen.x - r.point.x, screen.y - r.point.y) < 10 { return }
+        rest?.work.cancel()
+        rest = nil
+        guard over else { return }
+        let work = DispatchWorkItem { [weak self] in self?.startRiffling(direction) }
+        rest = (screen, work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.55, execute: work)
+    }
+
+    private func startRiffling(_ direction: Int) {
+        rest = nil
+        guard !isLoading, direction > 0 ? engine.canGoForward : engine.canGoBackward else { return }
+        riffle = Riffle(direction: direction, start: ReturnPoint(page: page, offset: currentOffset))
+        if slideDragging {
+            slideDragging = false
+            began(direction, following: false)
+            animateSlide(step: direction)
+        } else {
+            settle(velocity: .zero)
+        }
+    }
+
+    /// Turns the next page of a riffle, each a little faster than the one before.
+    private func runOn() -> Bool {
+        guard let r = riffle else { return false }
+        guard r.direction > 0 ? engine.canGoForward : engine.canGoBackward else {
+            onBlocked?()
+            stopRiffling()
+            return false
+        }
+        guard r.count > 0 else {
+            // One more moment to lift the finger for whoever wanted to turn a single page.
+            riffle?.count = 1
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+                if self?.riffle?.id == r.id { _ = self?.runOn() }
+            }
+            return false
+        }
+        let p = engine.neighbourPage(r.direction), s = engine.slots(forPage: p)
+        let next = (engine.layout.spread ? [s.first, s.second] : [p]).filter { engine.isValid($0) }
+        // Leafing through blank paper is no use.
+        if let store, next.contains(where: { store.texture(for: $0) == nil }) {
+            riffle?.waiting = true
+            return false
+        }
+        riffle?.waiting = false
+        riffle?.count += 1
+        return turn(direction: r.direction, pace: max(0.09, 0.36 * pow(0.84, Double(r.count))))
+    }
+
+    private func stopRiffling() {
+        guard let r = riffle else { return }
+        riffle = nil
+        lastOfRiffle = engine.isAnimating || slideAnim != nil
+        // Far from where the reading stopped, the way back is offered as after a jump.
+        if abs(page - r.start.page) > 3 {
+            returnPoint = r.start
+            turnsSinceJump = 0
+        }
     }
 
     func nextPageAvailable() -> Bool { engine.canGoForward }
@@ -576,6 +681,7 @@ final class CurlController: ObservableObject {
     }
 
     func panMoved(to screen: CGPoint) {
+        if riffle != nil { return }
         if waitingPan != nil {
             waitingPan?.now = screen
             return
@@ -585,14 +691,22 @@ final class CurlController: ObservableObject {
             // Nothing beyond the first or last spread: let the pages stretch a little and spring back.
             if (dx < 0 && !engine.canGoForward) || (dx > 0 && !engine.canGoBackward) { dx *= 0.28 }
             slideOffset = dx
+            watchForRest(at: screen)
             requestDraw()
             return
         }
         engine.update(finger: screen)
+        watchForRest(at: screen)
         requestDraw()
     }
 
     func panEnded(velocity: CGPoint) {
+        rest?.work.cancel()
+        rest = nil
+        if riffle != nil {
+            stopRiffling()
+            return
+        }
         if waitingPan != nil {
             waitingPan?.velocity = velocity
             return
@@ -610,6 +724,10 @@ final class CurlController: ObservableObject {
             animateSlide(step: step)
             return
         }
+        settle(velocity: velocity)
+    }
+
+    private func settle(velocity: CGPoint) {
         engine.endTurn(velocity: velocity)
         // Only now is it certain that the page goes over and does not fall back.
         if let t = engine.turn, t.anim?.completes == true { onMoved?(.turn(t.direction)) }
@@ -698,10 +816,10 @@ final class CurlController: ObservableObject {
         max(engine.layout.pageSize.width * 2 + 24, viewSize.width)
     }
 
-    private func animateSlide(step: Int) {
+    private func animateSlide(step: Int, pace: CFTimeInterval? = nil) {
         let to = -CGFloat(step) * slideSpan
         let dist = abs(to - slideOffset)
-        let dur = min(0.38, max(0.16, Double(dist / max(1, slideSpan)) * 0.36))
+        let dur = min(pace ?? 0.38, max(0.16, Double(dist / max(1, slideSpan)) * 0.36))
         slideAnim = (slideOffset, to, CACurrentMediaTime(), dur, step)
         startAnimating()
     }
@@ -869,6 +987,12 @@ final class CurlController: ObservableObject {
         engine.update(finger: fingerScreen)
         isTurning = true
         requestDraw()
+    }
+
+    /// Screenshot mode: a page in the air, on its way through the book.
+    func freezeDemoRiffle() {
+        freezeDemoCurl()
+        riffle = Riffle(direction: 1, start: ReturnPoint(page: 0, offset: 0))
     }
 
     /// Screenshot mode: hold the slide halfway so both the current and the next pair are visible.

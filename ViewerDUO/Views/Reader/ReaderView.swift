@@ -88,7 +88,8 @@ struct ReaderView: View {
             .onChange(of: scenePhase) { _, phase in phaseChanged(phase) }
             .onChange(of: controller.isLoading) { _, loading in if !loading { arrive() } }
             .modifier(ReaderListening(settings: settings, reader: autoReader, ambient: ambient, onChange: updateIdleTimer))
-            .modifier(ReaderEvents(finishedAt: live.finishedAt, loading: controller.isLoading, slowLoad: $slowLoad, onFinished: celebrate))
+            .modifier(ReaderEvents(finishedAt: live.finishedAt, loading: controller.isLoading, riffling: controller.riffling, slowLoad: $slowLoad,
+                                   onFinished: celebrate, onRest: pageMoved))
             .sheet(item: sheetOnly) { content(of: $0).environmentObject(settings).environmentObject(library) }
             .translating($translating)
     }
@@ -195,15 +196,33 @@ struct ReaderView: View {
                     .transition(.opacity)
                     .allowsHitTesting(false)
             }
+            if controller.riffling { riffleSign(desk).transition(.scale(scale: 0.9).combined(with: .opacity)) }
             if let trail { trailPill(trail, desk: desk).transition(.scale(scale: 0.9).combined(with: .opacity)) }
             if let r = controller.returnPoint { returnPill(r, desk: desk).transition(.scale(scale: 0.9).combined(with: .opacity)) }
             if autoReader.isActive { MiniPlayer(desk: desk, reader: autoReader).transition(.scale(scale: 0.9).combined(with: .opacity)) }
         }
         .padding(.leading, spineInset)
         .animation(spring, value: toast)
+        .animation(spring, value: controller.riffling)
         .animation(spring, value: trail?.index)
         .animation(spring, value: controller.returnPoint)
         .animation(spring, value: autoReader.isActive)
+    }
+
+    /// How far the running pages have come.
+    private func riffleSign(_ desk: DeskStyle) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text("\(controller.visiblePages.upperBound + 1)").font(.system(size: 26, weight: .semibold, design: .serif)).monospacedDigit()
+            if let chapter { Text(chapter.title).font(DuoFont.caption(13)).foregroundStyle(desk.ink.opacity(0.78)).lineLimit(1) }
+        }
+        .foregroundStyle(desk.ink)
+        .padding(.horizontal, 24)
+        .frame(height: 52)
+        .deskGlass(desk, in: Capsule())
+        .frame(maxWidth: 340)
+        .transaction { $0.animation = nil }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     private func returnPill(_ r: CurlController.ReturnPoint, desk: DeskStyle) -> some View {
@@ -610,6 +629,8 @@ struct ReaderView: View {
         controller.onPastEnd = {
             guard !comparisonMode, !showFinished, !ScreenshotMode.isActive else { return }
             withAnimation(.easeOut(duration: 0.25)) { showFinished = true }
+            // Whoever leapt to the last page has not finished the book; whoever turns even that one has.
+            if live.finishedAt == nil { library.setFinished(live, true) }
         }
         controller.onMarkTapped = { id in
             settings.tap()
@@ -646,7 +667,7 @@ struct ReaderView: View {
     }
 
     private func celebrate() {
-        guard !ScreenshotMode.isActive, !comparisonMode else { return }
+        guard !ScreenshotMode.isActive, !comparisonMode, !showFinished else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
             guard !showFinished else { return }
             settings.thud()
@@ -690,6 +711,8 @@ struct ReaderView: View {
     // MARK: - Position and time
 
     private func pageMoved() {
+        // Pages that rush past are neither read nor worth writing down; the one they come to rest at is.
+        guard !controller.riffling else { return }
         // $page fires before the controller stores the new value; reading controller.page here saved the
         // previous page (opening a PDF at page 50 wrote page 0 until the next turn).
         DispatchQueue.main.async {
@@ -702,7 +725,7 @@ struct ReaderView: View {
     private func turned(from: Int, to: Int) {
         let seconds = clock.pageTurned()
         let auto = autoReader.isActive
-        guard to > from else { return }
+        guard to > from, !controller.riffling else { return }
         DispatchQueue.main.async {
             // Pages flicked past are not pages read, and the voice's speed is not the reader's.
             library.recordTurn(book, seconds: auto ? 0 : seconds, share: Double(to - from) / Double(max(1, controller.pageCount)),
@@ -733,7 +756,7 @@ struct ReaderView: View {
             return
         }
         library.update(book, page: controller.page, offset: controller.currentOffset, pageCount: controller.pageCount,
-                       readingSeconds: seconds, lastVisible: controller.visiblePages.upperBound)
+                       readingSeconds: seconds, lastVisible: controller.visiblePages.upperBound, leapt: controller.leapt)
     }
 
     // MARK: - Bookmark
@@ -780,6 +803,10 @@ struct ReaderView: View {
             switch target {
             case "slide": controller.freezeDemoSlide()
             case "reader": controller.freezeDemoCurl()
+            case "riffle":
+                chrome = false
+                controller.goTo(page: controller.pageCount / 2)
+                controller.freezeDemoRiffle()
             case "quiet", "title", "spread", "pdf": chrome = false
             case "look", "pictures": sheet = .look
             case "listen": sheet = .listen
@@ -891,12 +918,16 @@ private struct ReaderListening: ViewModifier {
 private struct ReaderEvents: ViewModifier {
     let finishedAt: Date?
     let loading: Bool
+    let riffling: Bool
     @Binding var slowLoad: Bool
     let onFinished: () -> Void
+    /// Pages that ran on by themselves have come to rest.
+    let onRest: () -> Void
 
     func body(content: Content) -> some View {
         content
             .onChange(of: finishedAt) { old, new in if old == nil, new != nil { onFinished() } }
+            .onChange(of: riffling) { _, running in if !running { onRest() } }
             .task(id: loading) {
                 // Most books are there at once; a sign that flashes up for a moment only disturbs.
                 guard loading else {

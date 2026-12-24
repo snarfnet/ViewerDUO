@@ -30,6 +30,10 @@ func testTurns() {
     equal(e.page, 0, "one page back")
     check(!e.autoTurn(direction: -1, now: 0) && !e.isTurning, "nothing before the first page")
 
+    check(e.autoTurn(direction: 1, duration: 0.1, now: 0) && run(e, from: 0) < 0.14, "a turn can be made in a tenth of a second")
+    check(e.autoTurn(direction: -1, duration: 0.1, now: 0) && run(e, from: 0) < 0.14, "and undone")
+    equal(e.page, 0, "at the first page again")
+
     // The next page is asked for early: the rest goes quickly, from exactly where the paper was.
     check(e.autoTurn(direction: 1, now: 0), "a turn to be hurried")
     for i in 0...12 { e.tick(now: Double(i) / 60) }

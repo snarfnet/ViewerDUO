@@ -5,6 +5,7 @@ Realistic page-curl book viewer for iPhone, iPad and iPhone Duo. Japanese / Engl
 **Pages**
 - Formats: PDF, EPUB, TXT, ZIP/CBZ, RAR/CBR, folders of pictures
 - Metal page curl (cylinder deformation, dynamic shadow, backside show-through, page-thickness stack)
+- Quick swipes and taps are all honoured; a page turned and held lets the next ones run on until the finger is lifted
 - Single page / two-page spread; on iPhone Duo the hinge becomes the spine, and half folded on a table the lower half holds the controls
 - Text engine on CoreText: vertical writing, ruby, emphasis dots, upright digits, Aozora notation, title page and colophon, 5 typefaces
 - 6 desks x 6 papers, warm filter; PDFs and comics can take the colour of the paper

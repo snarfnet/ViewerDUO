@@ -408,7 +408,8 @@ final class Library: ObservableObject {
     }
 
     /// `lastVisible` is the last page on screen; in a spread it is ahead of `page` and may be the end of the book.
-    func update(_ book: Book, page: Int, offset: Int, pageCount: Int? = nil, readingSeconds: Double = 0, lastVisible: Int? = nil) {
+    /// Whoever only leapt to the end to have a look has not finished the book.
+    func update(_ book: Book, page: Int, offset: Int, pageCount: Int? = nil, readingSeconds: Double = 0, lastVisible: Int? = nil, leapt: Bool = false) {
         guard let i = books.firstIndex(where: { $0.id == book.id }) else { return }
         if readingSeconds > 0 {
             books[i].readingSeconds += readingSeconds
@@ -417,7 +418,7 @@ final class Library: ObservableObject {
         books[i].lastPage = page
         books[i].lastOffset = offset
         if let pc = pageCount, pc > 0 { books[i].pageCount = pc }
-        if books[i].finishedAt == nil, let pc = pageCount, pc > 2, lastVisible ?? page >= pc - 1 { books[i].finishedAt = Date() }
+        if !leapt, books[i].finishedAt == nil, let pc = pageCount, pc > 2, lastVisible ?? page >= pc - 1 { books[i].finishedAt = Date() }
         save()
     }
 
@@ -581,7 +582,7 @@ final class Library: ObservableObject {
         switch target {
         case "slide", "spread", "pictures": return books.first { $0.format == .images }
         case "pdf": return books.first { $0.format == .pdf }
-        case "reader", "chapters", "pages", "look", "listen", "guide", "scrub": return books.first { $0.title == Sample.guide.title }
+        case "reader", "riffle", "chapters", "pages", "look", "listen", "guide", "scrub": return books.first { $0.title == Sample.guide.title }
         default: return books.first { $0.title == Sample.story.title }
         }
     }

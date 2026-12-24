@@ -18,6 +18,7 @@ settings
 reader
 title
 quiet
+riffle
 select
 look
 listen
