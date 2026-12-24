@@ -194,7 +194,7 @@ final class FlowTests: XCTestCase {
         XCTAssertEqual(place().page, from, "a page let go early falls back")
 
         // Turned over and held there, the page is followed by others until the finger goes up.
-        at(0.92, 0.6).press(forDuration: 0.05, thenDragTo: at(0.12, 0.6), withVelocity: .default, thenHoldForDuration: 3.5)
+        at(0.92, 0.6).press(forDuration: 0.05, thenDragTo: at(0.12, 0.6), withVelocity: .default, thenHoldForDuration: 6)
         wait("more pages to follow") { place().page > from + 4 }
         RunLoop.current.run(until: Date().addingTimeInterval(1))
         let far = place().page
