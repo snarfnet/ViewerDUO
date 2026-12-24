@@ -51,7 +51,7 @@ struct SpineShelf: View, Equatable {
 
     private var margin: CGFloat { width < 500 ? 22 : 34 }
     private var span: CGFloat { width - 2 * margin }
-    private var room: CGFloat { width < 500 ? 172 : 204 }
+    private var room: CGFloat { width < 500 ? 186 : 214 }
 
     var body: some View {
         LazyVStack(spacing: 0) {

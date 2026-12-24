@@ -335,7 +335,7 @@ extension CoverArt {
         return UIGraphicsImageRenderer(size: size, format: format).image { ctx in
             let cg = ctx.cgContext, w = size.width, h = size.height
             // Where title and author go, and in what colour.
-            var title = CGRect(x: 2, y: 13, width: w - 4, height: h * 0.60 - 13), name = CGRect(x: 2, y: h * 0.64, width: w - 4, height: h * 0.36 - 25)
+            var title = CGRect(x: 2, y: 13, width: w - 4, height: h * 0.64 - 13), name = CGRect(x: 2, y: h * 0.68, width: w - 4, height: h * 0.32 - 23)
             var ink = Self.cream, small = Self.cream.withAlphaComponent(0.94)
             if let around = cover.flatMap({ Self.edge(of: $0, right: rtl) }), !around.isPaper {
                 UIImage(cgImage: around.strip, scale: 1, orientation: .upMirrored).draw(in: CGRect(origin: .zero, size: size))
@@ -346,7 +346,7 @@ extension CoverArt {
                 switch cover == nil ? binding : .paperback {
                 case .pattern:
                     fill(cg, dye.base, dye.deep, to: CGPoint(x: 0, y: h))
-                    let slip = CGRect(x: 3.5, y: 9, width: w - 7, height: h * 0.60)
+                    let slip = CGRect(x: 3.5, y: 9, width: w - 7, height: h * 0.61)
                     cg.setFillColor(Self.cream.cgColor)
                     cg.fill(slip)
                     rule(cg, slip.insetBy(dx: 1.4, dy: 1.4), dye.deep.withAlphaComponent(0.55), 0.5)
@@ -360,22 +360,22 @@ extension CoverArt {
                     cg.restoreGState()
                     cg.setFillColor(gilt.cgColor)
                     cg.fill(CGRect(x: 0, y: h * 0.68, width: w, height: 1.2))
-                    name = CGRect(x: 2, y: h * 0.68 + 7, width: w - 4, height: h * 0.32 - 29)
+                    name = CGRect(x: 2, y: h * 0.68 + 6, width: w - 4, height: h * 0.32 - 28)
                     ink = Self.ink
                 case .moon:
                     fill(cg, dye.deep, dye.base, to: CGPoint(x: 0, y: h))
                     let r = min(5.5, w * 0.2)
                     cg.setFillColor(Self.moonlight.cgColor)
                     cg.fillEllipse(in: CGRect(x: w / 2 - r, y: 11, width: r * 2, height: r * 2))
-                    title = CGRect(x: 2, y: 17 + r * 2, width: w - 4, height: h * 0.62 - 17 - r * 2)
+                    title = CGRect(x: 2, y: 17 + r * 2, width: w - 4, height: h * 0.64 - 17 - r * 2)
                 case .cloth:
                     fill(cg, dye.base, dye.deep, to: CGPoint(x: 0, y: h))
                     cg.setFillColor(dye.trim.withAlphaComponent(0.85).cgColor)
-                    for (y, thick) in [(6, 1.3), (9, 0.5), (h * 0.635, 0.5), (h - 10, 0.5), (h - 7.5, 1.3)] as [(CGFloat, CGFloat)] {
+                    for (y, thick) in [(6, 1.3), (9, 0.5), (h * 0.66, 0.5), (h - 10, 0.5), (h - 7.5, 1.3)] as [(CGFloat, CGFloat)] {
                         cg.fill(CGRect(x: 0, y: y, width: w, height: thick))
                     }
-                    title.origin.y += 2
-                    name = CGRect(x: 2, y: h * 0.635 + 6, width: w - 4, height: h * 0.365 - 32)
+                    title.origin.y += 1.5
+                    name = CGRect(x: 2, y: h * 0.66 + 6, width: w - 4, height: h * 0.34 - 30)
                     (ink, small) = (dye.trim, dye.trim)
                 }
             }
