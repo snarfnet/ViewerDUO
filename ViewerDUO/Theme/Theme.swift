@@ -158,6 +158,10 @@ enum DuoFont {
     static func title(_ size: CGFloat) -> Font {
         L10n.isJa ? .custom("HiraMinProN-W6", size: size) : .system(size: size, weight: .semibold, design: .serif)
     }
+    /// Words quoted from a book.
+    static func passage(_ size: CGFloat) -> Font {
+        L10n.isJa ? .custom("HiraMinProN-W3", size: size) : .system(size: size, weight: .regular, design: .serif)
+    }
     static func body(_ size: CGFloat) -> Font {
         .system(size: size, weight: .regular, design: .rounded)
     }

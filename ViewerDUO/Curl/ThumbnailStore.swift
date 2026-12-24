@@ -5,6 +5,8 @@ import UIKit
 final class ThumbnailStore: ObservableObject {
     /// Counts up whenever a picture has arrived.
     @Published private(set) var arrivals = 0
+    /// Counts up whenever the pictures so far are out of date and have to be asked for again.
+    @Published private(set) var revision = 0
 
     private let queue: DispatchQueue
     private let decor: PageDecor
@@ -38,7 +40,7 @@ final class ThumbnailStore: ObservableObject {
         generation += 1
         stack.removeAll()
         cache.removeAllObjects()
-        arrivals += 1
+        revision += 1
     }
 
     var aspect: CGFloat { pageSize.width > 0 ? pageSize.height / pageSize.width : 1.45 }

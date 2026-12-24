@@ -388,13 +388,14 @@ final class Library: ObservableObject {
 
     // MARK: - Marked passages
 
-    func addHighlight(_ book: Book, _ mark: Highlight) {
-        guard let i = books.firstIndex(where: { $0.id == book.id }) else { return }
-        var list = books[i].highlights ?? []
-        list.append(mark)
-        list.sort { ($0.page, $0.offset) < ($1.page, $1.offset) }
-        books[i].highlights = list
+    /// Draws a mark and returns the one that now covers those words, which may be an older one.
+    @discardableResult
+    func addHighlight(_ book: Book, _ mark: Highlight) -> UUID? {
+        guard let i = books.firstIndex(where: { $0.id == book.id }) else { return nil }
+        let r = Highlight.painting(mark, over: books[i].highlights ?? [], byPage: !book.format.isReflowable)
+        books[i].highlights = r.marks
         save()
+        return r.id
     }
 
     func changeHighlight(_ book: Book, id: UUID, _ change: (inout Highlight) -> Void) {

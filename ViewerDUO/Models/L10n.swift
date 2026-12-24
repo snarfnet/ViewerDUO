@@ -121,6 +121,15 @@ enum L10n {
         """)
     }
 
+    /// "約12分" / "12 min", "3時間20分" / "3 h 20 min".
+    static func duration(_ seconds: Double) -> String {
+        let minutes = Int((seconds / 60).rounded())
+        guard minutes >= 1 else { return t("1分未満", "under a minute") }
+        let h = minutes / 60, m = minutes % 60
+        if h == 0 { return t("約\(m)分", "\(m) min") }
+        return m == 0 ? t("約\(h)時間", "\(h) h") : t("\(h)時間\(m)分", "\(h) h \(m) min")
+    }
+
     /// "読書 1時間5分" / "Read 1h 5m"; nil under a minute.
     static func readingTime(_ seconds: Double) -> String? {
         let minutes = Int(seconds / 60)

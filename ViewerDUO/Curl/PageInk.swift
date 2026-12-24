@@ -267,6 +267,10 @@ extension CurlController {
         }
     }
 
+    func clearSpoken() {
+        if ink.spoken != nil { ink.spoken = nil }
+    }
+
     // MARK: - Marks and ribbons
 
     /// Hands the book's marked passages and bookmarks to the pages.

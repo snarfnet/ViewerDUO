@@ -51,6 +51,10 @@ final class DuoSettings: ObservableObject {
     /// What the line under the page shows while the controls are hidden.
     @Published var footer: PageFooter { didSet { d.set(footer.rawValue, forKey: "footer") } }
     @Published var ambientVolume: Double { didSet { d.set(ambientVolume, forKey: "ambientVolume") } }
+    /// Darkens the page below the lowest brightness of the screen (0...1).
+    @Published var dim: Double { didSet { d.set(dim, forKey: "dim") } }
+    /// Voice for reading aloud; nil takes the best one installed.
+    @Published var voiceID: String? { didSet { d.set(voiceID, forKey: "voiceID") } }
     /// The colour last used to mark words.
     @Published var lastInk: Highlight.Ink { didSet { d.set(lastInk.rawValue, forKey: "lastInk") } }
     /// Dark mode of the device, fed by the root view.
@@ -84,11 +88,14 @@ final class DuoSettings: ObservableObject {
         dailyGoal = goal > 0 ? goal : 20
         footer = PageFooter(rawValue: d.string(forKey: "footer") ?? "") ?? .page
         ambientVolume = d.object(forKey: "ambientVolume") == nil ? 0.5 : d.double(forKey: "ambientVolume")
+        dim = d.double(forKey: "dim")
+        voiceID = d.string(forKey: "voiceID")
         lastInk = Highlight.Ink(rawValue: d.string(forKey: "lastInk") ?? "") ?? .lemon
         if ScreenshotMode.isActive {
             deskID = "walnut"
             paperID = "cream"
             warmth = 0
+            dim = 0
             nightPaper = false
             footer = .page
             turnStyle = ScreenshotMode.target == "slide" ? "slide" : "curl"

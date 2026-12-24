@@ -38,10 +38,17 @@ struct PageCurlView: UIViewRepresentable {
         view.addGestureRecognizer(pinch)
         let double = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.doubleTap(_:)))
         double.numberOfTapsRequired = 2
+        double.delegate = context.coordinator
         view.addGestureRecognizer(double)
         let single = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.singleTap(_:)))
         single.require(toFail: double)
+        single.delegate = context.coordinator
         view.addGestureRecognizer(single)
+        // Taps on the edges turn the page at once; only the middle has to wait and see whether a second tap follows.
+        let edge = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.edgeTap(_:)))
+        edge.delegate = context.coordinator
+        view.addGestureRecognizer(edge)
+        context.coordinator.edge = edge
         // Held still, a finger picks up words (or the magnifying glass on a picture) instead of the sheet.
         let press = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.longPress(_:)))
         press.minimumPressDuration = 0.34
@@ -91,6 +98,7 @@ struct PageCurlView: UIViewRepresentable {
         weak var view: MTKView?
         var regularWidth = false
         var displayScale: CGFloat = 2
+        weak var edge: UITapGestureRecognizer?
         private var panActive = false
         private var pinchFired = false
 
@@ -153,7 +161,8 @@ struct PageCurlView: UIViewRepresentable {
             }
         }
 
-        /// Spreading two fingers on a page opens it in the zoom viewer (same as a double tap).
+        /// Spreading two fingers on a page opens it in the zoom viewer (same as a double tap); closing them steps back
+        /// and shows all pages.
         @objc func pinch(_ g: UIPinchGestureRecognizer) {
             guard let view else { return }
             switch g.state {
@@ -167,6 +176,9 @@ struct PageCurlView: UIViewRepresentable {
                 if !pinchFired, g.scale > 1.12 {
                     pinchFired = true
                     controller.doubleTap(at: g.location(in: view))
+                } else if !pinchFired, g.scale < 0.8 {
+                    pinchFired = true
+                    controller.onPinchIn?()
                 }
             default:
                 break
@@ -174,9 +186,18 @@ struct PageCurlView: UIViewRepresentable {
         }
 
         func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
-            guard g is UILongPressGestureRecognizer, let view else { return true }
+            guard let view else { return true }
+            let p = g.location(in: view)
+            if g is UITapGestureRecognizer { return (controller.turnDirection(forTapAt: p) != nil) == (g === edge) }
             // A finger resting on the outer margin is about to turn the page.
-            return controller.canPress(at: g.location(in: view))
+            if g is UILongPressGestureRecognizer { return controller.canPress(at: p) }
+            return true
+        }
+
+        /// The double tap in the middle must not hold back a tap on the edge, so it does not even look at touches there.
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard let view, g is UITapGestureRecognizer else { return true }
+            return (controller.turnDirection(forTapAt: touch.location(in: view)) != nil) == (g === edge)
         }
 
         @objc func longPress(_ g: UILongPressGestureRecognizer) {
@@ -197,6 +218,11 @@ struct PageCurlView: UIViewRepresentable {
         @objc func singleTap(_ g: UITapGestureRecognizer) {
             guard let view else { return }
             controller.tap(at: g.location(in: view))
+        }
+
+        @objc func edgeTap(_ g: UITapGestureRecognizer) {
+            guard let view else { return }
+            controller.tapEdge(at: g.location(in: view))
         }
 
         @objc func doubleTap(_ g: UITapGestureRecognizer) {

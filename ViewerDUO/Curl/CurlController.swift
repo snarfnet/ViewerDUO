@@ -70,6 +70,18 @@ final class CurlController: ObservableObject {
     /// The page being drawn large for the magnifying glass.
     var lensPage: Int?
 
+    /// Counts up each time the book has been divided into pages again.
+    private(set) var layoutCount = 0
+    /// A page was turned by hand, by a tap or by the clock; jumps do not count.
+    var onPageTurned: ((_ from: Int, _ to: Int) -> Void)?
+    /// Two fingers closed over the page.
+    var onPinchIn: (() -> Void)?
+    /// A page is being turned by touching it, as opposed to a button or the clock.
+    var onTouchTurn: (() -> Void)?
+
+    /// A second tap during a turn is not lost; the next page follows at once.
+    private var queuedTurn: Int?
+
     private var turnsSinceJump = 0
     /// A jump asked for while the text was being laid out; carried out as soon as the pages are known.
     private var queuedOffset: Int?
@@ -79,8 +91,10 @@ final class CurlController: ObservableObject {
     init() {
         engine.onPageChanged = { [weak self] p in
             guard let self else { return }
+            let from = self.page
             self.page = p
             self.prefetch()
+            self.onPageTurned?(from, p)
         }
         engine.onTurnCommitted = { [weak self] in
             guard let self else { return }
@@ -238,6 +252,7 @@ final class CurlController: ObservableObject {
     private func dropPageState() {
         textMaps.removeAll()
         press = .none
+        queuedTurn = nil
         ink.clear()
     }
 
@@ -298,6 +313,7 @@ final class CurlController: ObservableObject {
                     self.pendingStart = nil
                     let target = self.queuedOffset.map { source.page(forOffset: $0) } ?? newPage
                     self.queuedOffset = nil
+                    self.layoutCount += 1
                     self.pageCount = count
                     self.chapters = chapters
                     self.engine.pageCount = count
@@ -346,6 +362,7 @@ final class CurlController: ObservableObject {
         }
         let p = min(max(0, target), pageCount - 1)
         ink.clear()
+        queuedTurn = nil
         engine.cancelTurn()
         resetSlide()
         isTurning = false
@@ -382,10 +399,15 @@ final class CurlController: ObservableObject {
 
     /// Animated turn in the reading direction (+1) or back (-1).
     func turn(direction: Int) -> Bool {
-        guard !isLoading, !engine.isTurning else { return false }
+        guard !isLoading else { return false }
+        if engine.isAnimating || slideAnim != nil {
+            queuedTurn = direction
+            return true
+        }
+        guard !engine.isTurning else { return false }
         ink.clear()
         if slideMode {
-            guard slideAnim == nil, !slideDragging else { return false }
+            guard !slideDragging else { return false }
             guard direction > 0 ? engine.canGoForward : engine.canGoBackward else {
                 onBlocked?()
                 return false
@@ -403,6 +425,13 @@ final class CurlController: ObservableObject {
         }
         onBlocked?()
         return false
+    }
+
+    private func turnQueued() -> Bool {
+        guard let direction = queuedTurn else { return false }
+        queuedTurn = nil
+        guard direction > 0 ? engine.canGoForward : engine.canGoBackward else { return false }
+        return turn(direction: direction)
     }
 
     func nextPageAvailable() -> Bool { engine.canGoForward }
@@ -423,6 +452,7 @@ final class CurlController: ObservableObject {
             slideStartX = screen.x
             slideOffset = 0
             isTurning = true
+            onTouchTurn?()
             return true
         }
         guard !isLoading, !engine.isTurning, let dir = engine.directionForTouch(at: screen) else {
@@ -431,6 +461,7 @@ final class CurlController: ObservableObject {
         }
         if engine.beginTurn(direction: dir, at: screen) {
             isTurning = true
+            onTouchTurn?()
             onTurnBegan?()
             requestDraw()
             return true
@@ -469,6 +500,32 @@ final class CurlController: ObservableObject {
         startAnimating()
     }
 
+    /// The direction a tap at this point turns the page, or nil where taps mean something else.
+    func turnDirection(forTapAt screen: CGPoint) -> Int? {
+        guard !isLoading, tapMode != .controls, ink.selection == nil else { return nil }
+        let back = tapMode == .forward ? 1 : -1
+        let layout = engine.layout
+        let p = layout.local(from: screen, flip: layout.baseFlip)
+        let pw = layout.pageSize.width
+        var direction: Int?
+        if layout.spread {
+            if p.x > pw * 0.72 { direction = 1 }
+            if p.x < -pw * 0.72 { direction = back }
+        } else {
+            if p.x > pw * 0.78 { direction = 1 }
+            if p.x < pw * 0.22 { direction = back }
+        }
+        // Marked words answer to a tap wherever they are.
+        guard direction != nil, engine.isAnimating || mark(at: screen) == nil else { return nil }
+        return direction
+    }
+
+    func tapEdge(at screen: CGPoint) {
+        guard let direction = turnDirection(forTapAt: screen) else { return }
+        onTouchTurn?()
+        _ = turn(direction: direction)
+    }
+
     func tap(at screen: CGPoint) {
         guard !isLoading else { return }
         if ink.selection != nil {
@@ -478,21 +535,6 @@ final class CurlController: ObservableObject {
         if let id = mark(at: screen) {
             onMarkTapped?(id)
             return
-        }
-        guard tapMode != .controls else {
-            onCenterTap?()
-            return
-        }
-        let back = tapMode == .forward ? 1 : -1
-        let layout = engine.layout
-        let p = layout.local(from: screen, flip: layout.baseFlip)
-        let pw = layout.pageSize.width
-        if layout.spread {
-            if p.x > pw * 0.72 { _ = turn(direction: 1); return }
-            if p.x < -pw * 0.72 { _ = turn(direction: back); return }
-        } else {
-            if p.x > pw * 0.78 { _ = turn(direction: 1); return }
-            if p.x < pw * 0.22 { _ = turn(direction: back); return }
         }
         onCenterTap?()
     }
@@ -519,13 +561,17 @@ final class CurlController: ObservableObject {
                 slideOffset = 0
                 isTurning = false
                 if a.step != 0 { engine.step(a.step) }
+                _ = turnQueued()
             }
             requestDraw()
             return slideAnim != nil
         }
         let moving = engine.tick()
         requestDraw()
-        if !moving && engine.turn == nil { isTurning = false }
+        if !moving && engine.turn == nil {
+            isTurning = false
+            return turnQueued()
+        }
         return moving
     }
 
@@ -578,6 +624,24 @@ final class CurlController: ObservableObject {
         link?.invalidate()
         link = nil
         linkTarget = nil
+    }
+
+    /// The reader is closing. Its closures hold on to the view and the view to this object, so without letting go of
+    /// them every book ever opened stayed in memory with all its page pictures.
+    func close() {
+        loadToken += 1
+        stopAnimating()
+        onCenterTap = nil
+        onDoubleTap = nil
+        onTurnBegan = nil
+        onTurnCommitted = nil
+        onBlocked = nil
+        onMarkTapped = nil
+        onCommand = nil
+        onPageTurned = nil
+        onPinchIn = nil
+        onTouchTurn = nil
+        dropPageState()
     }
 
     // MARK: - Scene
@@ -695,6 +759,29 @@ final class CurlController: ObservableObject {
         requestDraw()
     }
 
+    /// Screenshot mode: a sentence in the middle of the page, selected or being read aloud.
+    private func withDemoSentence(_ use: @escaping (NSRange, PageTextMap) -> Void) {
+        let p = visiblePages.lowerBound
+        textMap(of: p) { map in
+            guard let map else { return }
+            let text = map.text as NSString
+            let middle = PageTextMap.sentence(in: text, at: text.length / 3)
+            use(NSRange(location: map.base + middle.location, length: middle.length), map)
+        }
+    }
+
+    func selectForDemo() {
+        withDemoSentence { [weak self] range, map in
+            guard let self else { return }
+            self.ink.selection = self.passage(range, on: map.page, map: map)
+            self.ink.settled = true
+        }
+    }
+
+    func speakForDemo() {
+        withDemoSentence { [weak self] range, map in self?.showSpoken(range, page: map.page) }
+    }
+
     // MARK: - Search & zoom
 
     func search(_ query: String, completion: @escaping ([SearchHit]) -> Void) {
@@ -734,20 +821,53 @@ final class CurlController: ObservableObject {
         return lo...hi
     }
 
+    /// The words of a page and the number of its first character in the book's own counting.
+    struct PageText {
+        let page: Int
+        let base: Int
+        let text: String
+    }
+
     /// Text of up to `count` pages from `page`, fetched on the render queue (the page table lives there).
-    func pageTexts(from page: Int, count: Int, completion: @escaping ([(page: Int, text: String)]) -> Void) {
+    func pageTexts(from page: Int, count: Int, completion: @escaping ([PageText]) -> Void) {
         guard let source, source.supportsSpeech else { completion([]); return }
         renderQueue.async {
-            var out: [(page: Int, text: String)] = []
+            var out: [PageText] = []
             var p = max(0, page)
             let total = source.pageCount
             while p < total, out.count < count {
-                out.append((p, source.text(forPage: p) ?? ""))
+                out.append(PageText(page: p, base: source.isReflowable ? source.offset(forPage: p) : 0, text: source.text(forPage: p) ?? ""))
                 p += 1
             }
             DispatchQueue.main.async { completion(out) }
         }
     }
+
+    /// The last `limit` characters or so before the open page, starting with a whole sentence.
+    func recentText(limit: Int, completion: @escaping (String) -> Void) {
+        guard let source, source.supportsSpeech, page > 0 else { completion(""); return }
+        let last = visiblePages.lowerBound - 1
+        let separator = source.isReflowable ? "" : "\n"
+        renderQueue.async {
+            var parts: [String] = []
+            var length = 0
+            var p = min(last, source.pageCount - 1)
+            while p >= 0, length < limit {
+                let t = source.text(forPage: p) ?? ""
+                parts.append(t)
+                length += t.count
+                p -= 1
+            }
+            var text = parts.reversed().joined(separator: separator)
+            if p >= 0, let end = text.firstIndex(where: { "。．！？.!?\n".contains($0) }) {
+                text = String(text[text.index(after: end)...])
+            }
+            DispatchQueue.main.async { completion(text) }
+        }
+    }
+
+    func page(forOffset offset: Int) -> Int { source?.page(forOffset: offset) ?? 0 }
+    func offset(forPage page: Int) -> Int { source?.offset(forPage: page) ?? page }
 
     var sourceIsReflowable: Bool { source?.isReflowable ?? false }
 }

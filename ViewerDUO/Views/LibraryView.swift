@@ -151,14 +151,14 @@ struct LibraryView: View {
             Text(L10n.deleteMessage)
         }
         .onAppear {
-            if ScreenshotMode.target == "comparison" {
-                showComparison = true
-            }
-            if ScreenshotMode.target == "reader", let first = library.sorted(by: "added").last {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { openBook = first }
-            }
-            if ScreenshotMode.target == "slide", let pics = library.books.first(where: { $0.format == .images }) {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { openBook = pics }
+            guard let target = ScreenshotMode.target else { return }
+            switch target {
+            case "library": break
+            case "comparison": showComparison = true
+            default:
+                // Everything else is a view of an open book.
+                let demo = target == "slide" ? library.books.first { $0.format == .images } : library.sorted(by: "added").last
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { openBook = demo }
             }
         }
     }
