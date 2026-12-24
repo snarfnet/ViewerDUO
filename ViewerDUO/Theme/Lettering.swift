@@ -16,6 +16,8 @@ struct Lettering {
     var centred = false
     /// How far down the size may go before one line becomes two.
     var singleLineFrom: CGFloat = 0.62
+    /// Prose runs on from line to line; titles are broken into lines of about the same length.
+    var flowing = false
 
     private struct Fit {
         var words: NSAttributedString
@@ -56,6 +58,14 @@ struct Lettering {
 
     private func fit(_ box: CGRect) -> Fit? {
         let along = vertical ? box.height : box.width, across = vertical ? box.width : box.height
+        if flowing {
+            for size in stride(from: sizes.upperBound, through: sizes.lowerBound, by: -0.5) {
+                let n = min(lines, Int((across + 1) / (size * leading)))
+                guard n > 0, var f = fit(size, lines: n, along: along, across: across) else { continue }
+                f.depth = (size * leading * CGFloat(f.lines)).rounded(.up) + 1
+                return f
+            }
+        }
         // One line in smaller type looks better than a single character left over for a second one.
         for size in stride(from: sizes.upperBound, through: max(sizes.lowerBound, sizes.upperBound * singleLineFrom), by: -1) {
             if let f = fit(size, lines: 1, along: along, across: across) { return f }

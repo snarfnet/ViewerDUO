@@ -51,6 +51,13 @@ struct LibraryView: View {
         var week: [ReadingDay] = []
     }
 
+    /// The way into the classics: the first room, or straight to a work.
+    private struct ClassicsDoor: Identifiable {
+        let id = UUID()
+        var start: ClassicPlace?
+        var query = ""
+    }
+
     @State private var opened: Opened?
     /// The reader fades in while the cover is still on its way.
     @State private var readerShown = false
@@ -74,6 +81,9 @@ struct LibraryView: View {
     @State private var showJournal = false
     @State private var showImporter = false
     @State private var showComparison = false
+    /// The classics, open at this place.
+    @State private var classics: ClassicsDoor?
+    @ObservedObject private var room = ClassicsRoom.shared
     @State private var importFailed = false
     @State private var dropping = false
 
@@ -130,6 +140,15 @@ struct LibraryView: View {
                     afterSheet { open(book, from: slot(of: book), visiting: mark, in: geo) }
                 }
             }
+            .sheet(item: $classics) { door in
+                ClassicsView(start: door.start, query: door.query) { book in
+                    // Nobody waits for the book any more if the sheet has been closed meanwhile.
+                    guard classics != nil else { return }
+                    classics = nil
+                    afterSheet { open(book, from: slot(of: book), in: geo) }
+                }
+                .pageSized()
+            }
         }
         .preferredColorScheme(desk.isDark ? .dark : .light)
         .sheet(isPresented: $showSettings) { SettingsView() }
@@ -147,6 +166,7 @@ struct LibraryView: View {
             library.externalImportFailed = false
             importFailed = true
         }
+        .classicTrouble(room, when: classics == nil)
         .alert(L10n.importFailed, isPresented: $importFailed) {
             Button(L10n.ok, role: .cancel) {}
         } message: {
@@ -192,7 +212,8 @@ struct LibraryView: View {
                 VStack(spacing: 0) {
                     header(desk, shelf)
                     if shelf.total == 0 {
-                        EmptyShelf(desk: desk).frame(minHeight: max(300, geo.size.height - 90))
+                        EmptyShelf(desk: desk)
+                        daily(desk, geo).padding(.top, 30).padding(.bottom, 110)
                     } else {
                         filters(desk, shelf)
                         if shelf.recent != nil || wide { cards(desk, shelf, wide: wide, geo) }
@@ -200,12 +221,14 @@ struct LibraryView: View {
                         Bookshelf(items: shelf.items, desk: desk, rightToLeft: settings.rightToLeft, version: library.coverVersion,
                                   width: geo.size.width, empty: opened == nil && flight == nil ? nil : taken, places: places) { act($0, geo) }
                             .equatable()
-                            .padding(.bottom, 96)
+                        if filter == .all, words.isEmpty { daily(desk, geo).padding(.top, 26) }
+                        Color.clear.frame(height: 110)
                     }
                 }
             }
             .scrollDismissesKeyboard(.immediately)
             .scrollIndicators(.hidden)
+            .defaultScrollAnchor(ScreenshotMode.target?.hasPrefix("daily") == true ? .bottom : .top)
             // Books slide away beneath the status bar instead of being cut off by the clock.
             .overlay(alignment: .top) {
                 LinearGradient(colors: [desk.isDark ? desk.shadow : desk.highlight, (desk.isDark ? desk.shadow : desk.highlight).opacity(0)], startPoint: .top, endPoint: .bottom)
@@ -223,10 +246,24 @@ struct LibraryView: View {
         }
     }
 
+    /// Something to read for those who have nothing at hand.
+    private func daily(_ desk: DeskStyle, _ geo: GeometryProxy) -> some View {
+        DailyOpening(desk: desk, width: geo.size.width, places: places) { work in
+            settings.tap()
+            Task {
+                guard let book = await room.fetch(work, into: library), opened == nil, classics == nil else { return }
+                open(book, from: OpeningCard.slot, in: geo)
+            }
+        } onLibrary: { work in
+            settings.tap()
+            classics = ClassicsDoor(start: work.map { .work($0) })
+        }
+    }
+
     private func header(_ desk: DeskStyle, _ shelf: Shelf) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(L10n.appName).font(.system(size: 30, weight: .bold, design: .serif)).foregroundStyle(desk.ink)
+                Text(L10n.appName).font(.system(size: 30, weight: .bold, design: .serif)).foregroundStyle(desk.ink).lineLimit(1).minimumScaleFactor(0.8)
                 Text(shelf.total == 0 ? L10n.librarySubtitle : L10n.t("\(shelf.total)冊の本棚", shelf.total == 1 ? "1 book" : "\(shelf.total) books"))
                     .font(DuoFont.caption(12)).foregroundStyle(desk.ink.opacity(0.76))
             }
@@ -246,6 +283,10 @@ struct LibraryView: View {
             }
             .buttonStyle(PressableStyle())
             .accessibilityLabel(L10n.t("読書の記録", "Reading journal"))
+            GlyphButton(desk: desk, systemName: "building.columns", label: L10n.t("名作文庫", "Classics"), size: 42) {
+                settings.tap()
+                classics = ClassicsDoor()
+            }
             GlyphButton(desk: desk, systemName: "gearshape", label: L10n.settings, size: 42) {
                 settings.tap()
                 showSettings = true
@@ -434,6 +475,7 @@ struct LibraryView: View {
         series = nil
         showJournal = false
         showSettings = false
+        classics = nil
         renameTarget = nil
         showComparison = false
         typing = false
@@ -512,12 +554,20 @@ struct LibraryView: View {
     private func showDemo(_ geo: GeometryProxy) {
         guard let target = ScreenshotMode.target else { return }
         switch target {
-        case "library": break
+        case "library", "daily", "daily_back": break
         case "comparison": showComparison = true
         case "journal": showJournal = true
         case "settings": showSettings = true
         case "series": DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { series = arrange().items.first { $0.isSeries } }
         case "shelf": filter = .finished
+        case "classics", "classics_back": classics = ClassicsDoor()
+        case "classics_search": classics = ClassicsDoor(query: L10n.t("漱石", "dickens"))
+        case "classics_work", "classics_series", "classics_author":
+            // The page of a work needs nothing but its name; the rest comes from the catalogue.
+            let all = ClassicsRoom.openings(ClassicsRoom.home)
+            let series = all.first { $0.work.part != nil }, story = all.first { ["aozora:43737", "standard:jane-austen/pride-and-prejudice"].contains($0.id) }
+            guard let o = target == "classics_series" ? series : story else { return }
+            classics = ClassicsDoor(start: target == "classics_author" ? .author(o.work.author) : .work(o.work))
         default:
             // Everything else is a view of an open book.
             guard let book = library.demoBook(for: target) else { return }

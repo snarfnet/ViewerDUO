@@ -1,5 +1,8 @@
 # name [launch arguments]
 library
+daily
+classics
+classics_work
 journal
 reader
 quiet

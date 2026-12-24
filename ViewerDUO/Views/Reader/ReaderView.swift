@@ -236,6 +236,16 @@ struct ReaderView: View {
         }
     }
 
+    /// Goes on with a work from the classics, if the reader is still waiting for it when it arrives.
+    private func fetch(_ work: Classic) {
+        settings.tap()
+        Task {
+            guard let next = await ClassicsRoom.shared.fetch(work, into: library), showFinished else { return }
+            savePosition()
+            onNext?(next)
+        }
+    }
+
     @ViewBuilder
     private func overlays(_ desk: DeskStyle) -> some View {
         if controller.failed {
@@ -256,8 +266,9 @@ struct ReaderView: View {
             .transition(.opacity)
         }
         if showFinished {
-            FinishedCard(desk: desk, book: live, next: onNext == nil ? nil : ShelfItem.next(after: live, in: library.books), coverVersion: library.coverVersion,
-                         onNext: { savePosition(); onNext?($0) }, onShelf: close) { withAnimation { showFinished = false } }
+            FinishedCard(desk: desk, book: live, next: onNext == nil ? nil : ShelfItem.next(after: live, in: library.books), coverVersion: library.coverVersion, owned: library.origins,
+                         onNext: { savePosition(); onNext?($0) }, onFetch: fetch, onShelf: close) { withAnimation { showFinished = false } }
+                .classicTrouble(ClassicsRoom.shared)
                 .transition(.opacity)
                 .zIndex(10)
         }

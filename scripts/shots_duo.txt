@@ -7,6 +7,8 @@ reader
 quiet
 spread
 journal
+classics
+classics_work
 look
 listen
 slide

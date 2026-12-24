@@ -26,6 +26,12 @@ extension View {
 }
 
 extension View {
+    /// A sheet with much to see takes the size of a page where there is room for it.
+    @ViewBuilder
+    func pageSized() -> some View {
+        if #available(iOS 18.0, *) { presentationSizing(.page) } else { self }
+    }
+
     /// Lists and forms lie on the desk too, not on grey.
     func onDesk(_ desk: DeskStyle) -> some View {
         frame(maxWidth: .infinity, maxHeight: .infinity)

@@ -92,10 +92,17 @@ struct FinishedCard: View {
     /// The volume after this one.
     let next: Book?
     let coverVersion: Int
+    /// The classics that are on the shelf already.
+    let owned: Set<String>
     let onNext: (Book) -> Void
+    /// Fetches a work and goes on with it.
+    let onFetch: (Classic) -> Void
     let onShelf: () -> Void
     let onClose: () -> Void
     @State private var pressed = false
+    /// The part after this one, which is not on the shelf yet.
+    @State private var part: Classic?
+    @State private var invitation: Opening?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var facts: [(String, String)] {
@@ -109,36 +116,55 @@ struct FinishedCard: View {
     var body: some View {
         ZStack {
             Color.black.opacity(0.35).ignoresSafeArea().onTapGesture(perform: onClose)
-            VStack(spacing: 18) {
-                FinishedSeal(size: 96)
-                    .scaleEffect(pressed || reduceMotion ? 1 : 2.1)
-                    .opacity(pressed ? 1 : 0)
-                    .animation(.spring(response: 0.32, dampingFraction: 0.58), value: pressed)
-                VStack(spacing: 5) {
-                    Text(L10n.t("読み終えました", "You finished it")).font(DuoFont.caption(13)).foregroundStyle(desk.accent)
-                    Text(book.title).font(DuoFont.title(20)).foregroundStyle(desk.ink).multilineTextAlignment(.center).lineLimit(3)
-                }
-                HStack(spacing: 26) {
-                    ForEach(facts, id: \.1) { f in
-                        VStack(spacing: 2) {
-                            Text(f.0).font(.system(size: 18, weight: .semibold, design: .rounded)).monospacedDigit().foregroundStyle(desk.ink)
-                            Text(f.1).font(DuoFont.caption(11)).foregroundStyle(desk.ink.opacity(0.76))
-                        }
+            // On a small screen there is no room for an invitation.
+            ViewThatFits(in: .vertical) {
+                card(inviting: true)
+                card(inviting: false)
+            }
+        }
+        .onAppear {
+            pressed = true
+            if book.format.isReflowable { invitation = ClassicsRoom.shared.invitation(after: book, owned: owned) }
+        }
+        .task { if next == nil { part = await ClassicsRoom.shared.part(after: book) } }
+        .accessibilityAddTraits(.isModal)
+    }
+
+    private func card(inviting: Bool) -> some View {
+        VStack(spacing: 18) {
+            FinishedSeal(size: 96)
+                .scaleEffect(pressed || reduceMotion ? 1 : 2.1)
+                .opacity(pressed ? 1 : 0)
+                .animation(.spring(response: 0.32, dampingFraction: 0.58), value: pressed)
+            VStack(spacing: 5) {
+                Text(L10n.t("読み終えました", "You finished it")).font(DuoFont.caption(13)).foregroundStyle(desk.accent)
+                Text(book.title).font(DuoFont.title(20)).foregroundStyle(desk.ink).multilineTextAlignment(.center).lineLimit(3)
+            }
+            HStack(spacing: 26) {
+                ForEach(facts, id: \.1) { f in
+                    VStack(spacing: 2) {
+                        Text(f.0).font(.system(size: 18, weight: .semibold, design: .rounded)).monospacedDigit().foregroundStyle(desk.ink)
+                        Text(f.1).font(DuoFont.caption(11)).foregroundStyle(desk.ink.opacity(0.76))
                     }
                 }
-                if let next { nextVolume(next) }
-                HStack(spacing: 10) {
-                    button(L10n.t("余韻にひたる", "Stay here"), filled: false, onClose)
-                    button(L10n.t("本棚へ", "To the shelf"), filled: next == nil, onShelf)
-                }
             }
-            .padding(26)
-            .frame(maxWidth: 380)
-            .deskGlass(desk, in: RoundedRectangle(cornerRadius: 32, style: .continuous))
-            .padding(20)
+            if let next {
+                nextVolume(next)
+            } else if let part {
+                let name = SeriesName.parse(part.name)?.part ?? part.name
+                ReadButton(work: part, desk: desk, title: L10n.t("つづきの「\(name)」を読む", "Go on with “\(name)”"), height: 50) { onFetch(part) }
+            } else if inviting, let o = invitation {
+                OpeningCard(opening: o, size: CGSize(width: 318, height: 196), desk: desk, heading: L10n.t("つぎの一冊", "What to read next"), onRead: { onFetch(o.work) })
+            }
+            HStack(spacing: 10) {
+                button(L10n.t("余韻にひたる", "Stay here"), filled: false, onClose)
+                button(L10n.t("本棚へ", "To the shelf"), filled: next == nil && part == nil, onShelf)
+            }
         }
-        .onAppear { pressed = true }
-        .accessibilityAddTraits(.isModal)
+        .padding(24)
+        .frame(maxWidth: 380)
+        .deskGlass(desk, in: RoundedRectangle(cornerRadius: 32, style: .continuous))
+        .padding(16)
     }
 
     private func nextVolume(_ next: Book) -> some View {

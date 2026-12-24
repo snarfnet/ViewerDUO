@@ -60,9 +60,9 @@ struct CoverArt {
         return h ^ (h >> 29)
     }
 
-    func image() -> UIImage {
+    func image(scale: CGFloat = 2) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
-        format.scale = 2
+        format.scale = scale
         format.opaque = true
         return UIGraphicsImageRenderer(size: Self.size, format: format).image { ctx in
             let cg = ctx.cgContext

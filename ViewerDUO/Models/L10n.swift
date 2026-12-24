@@ -80,7 +80,7 @@ enum L10n {
     static var duoTitle: String { "iPhone Duo" }
     static var duoBody: String { t("iPhone Duoを開くと、ヒンジを本の背にした見開き表示になります。", "On iPhone Duo the hinge becomes the spine of an open book.") }
     static var supportedFormats: String { t("対応形式", "Formats") }
-    static var privacyNote: String { t("本はすべて端末内に保存され、外部へ送信されません。", "Every book stays on your device. Nothing is uploaded.") }
+    static var privacyNote: String { t("本はすべて端末内に保存され、外部へ送信されません。名作文庫で選んだ作品だけを、配布元のサイトから受け取ります。", "Every book stays on your device. Nothing is uploaded. Only the works you choose in Classics are downloaded, from the libraries that offer them.") }
     static var sample: String { t("サンプル", "Sample") }
     static var autoTurn: String { t("自動でめくる", "Turn pages automatically") }
     static var everyNSeconds: String { t("%d秒ごと", "Every %d seconds") }
@@ -97,6 +97,8 @@ enum L10n {
 
         ページは1枚ずつ物理的な紙として計算され、指の動きに合わせて曲がり、影を落とし、手を離すと自然に落ち着きます。
 
+        名作文庫では、一万六千を超える青空文庫の作品を、書き出しの言葉や読む時間から選んで本棚に置けます。
+
         気に入った一節に線を引き、声で読んでもらい、雨の音を聴きながら読む。読んだ日には、本棚の暦に表紙が並びます。
 
         対応形式：PDF、EPUB（漫画の固定レイアウトも可）、TXT（青空文庫のふりがな・傍点も）、ZIP/CBZ、RAR/CBR、画像フォルダ。
@@ -106,6 +108,8 @@ enum L10n {
         Viewer DUO brings the feel of turning real paper to the screen.
 
         Each page is worked out as a physical sheet: it bends with your finger, casts a shadow, and settles naturally when you let go.
+
+        Classics brings great books out of copyright to your shelf, chosen by their first words or by the time you have.
 
         Mark a passage you like, have the book read to you, read to the sound of rain. On the days you read, covers fill the calendar.
 

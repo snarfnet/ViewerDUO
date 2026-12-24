@@ -37,6 +37,12 @@ struct AboutView: View {
                     Label("ZIP / CBZ", systemImage: "photo.stack")
                     Label("RAR / CBR", systemImage: "photo.stack")
                 }
+                Section(L10n.t("名作文庫", "Classics")) {
+                    Text(L10n.t("日本語の作品は青空文庫、英語の作品は Standard Ebooks のファイルです。作品の一覧は青空文庫が公開している目録（CC BY 2.1 JP）をもとに作りました。どちらの公式アプリでもありません。",
+                                "Japanese works come from Aozora Bunko, English ones from Standard Ebooks. The list of works is based on the catalogue published by Aozora Bunko (CC BY 2.1 JP). This app is not affiliated with either."))
+                    Link("aozora.gr.jp", destination: URL(string: "https://www.aozora.gr.jp/")!)
+                    Link("standardebooks.org", destination: URL(string: "https://standardebooks.org/")!)
+                }
                 Section {
                     Text(L10n.privacyNote).font(.footnote).foregroundStyle(.secondary)
                 }
