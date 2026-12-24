@@ -76,6 +76,7 @@ struct LibraryView: View {
 
     @State private var series: ShelfItem?
     @State private var renameTarget: Book?
+    @State private var coverTarget: Book?
     @State private var deleteTarget: Book?
     @State private var showSettings = false
     @State private var showJournal = false
@@ -159,6 +160,7 @@ struct LibraryView: View {
         .preferredColorScheme(desk.isDark ? .dark : .light)
         .sheet(isPresented: $showSettings) { SettingsView() }
         .sheet(item: $renameTarget) { RenameSheet(book: $0).presentationDetents([.height(260)]) }
+        .sheet(item: $coverTarget) { CoverSheet(book: $0) }
         .fileImporter(isPresented: $showImporter, allowedContentTypes: Self.importTypes, allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result else { return }
             Task { importFailed = await library.importFiles(urls).failed > 0 }
@@ -493,6 +495,7 @@ struct LibraryView: View {
         case .favorite(let book): library.toggleFavorite(book)
         case .finished(let book, let done): library.setFinished(book, done)
         case .rename(let book): withoutSeries { renameTarget = book }
+        case .cover(let book): withoutSeries { coverTarget = book }
         case .delete(let book): withoutSeries { deleteTarget = book }
         }
     }
@@ -514,6 +517,7 @@ struct LibraryView: View {
         showSettings = false
         classics = nil
         renameTarget = nil
+        coverTarget = nil
         showComparison = false
         typing = false
     }
@@ -611,6 +615,7 @@ struct LibraryView: View {
         case "settings": showSettings = true
         case "series": DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { series = arrange().items.first { $0.isSeries } }
         case "shelf": filter = .finished
+        case "cover": DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { coverTarget = library.books.dropFirst(2).first }
         case "classics", "classics_back": classics = ClassicsDoor()
         case "classics_read":
             // All the way from the library's site to the first page.

@@ -3,6 +3,7 @@ import Foundation
 func testBookModel(_ old: Data) throws {
     var b = try JSONDecoder().decode(Book.self, from: old)
     check(b.highlights == nil && b.paceSeconds == nil && b.finishedAt == nil, "old book has no new fields")
+    check(b.cover == nil && b.dress == nil && b.wearsPicture == (b.format != .txt), "old book wears its own cover")
     equal(b.shelf, .unread)
     b.lastOpened = Date()
     equal(b.shelf, .reading)
@@ -11,6 +12,18 @@ func testBookModel(_ old: Data) throws {
     equal(b.shelf, .finished)
     let json = try JSONEncoder().encode(b)
     equal(try JSONDecoder().decode(Book.self, from: json), b, "book round trip")
+    // Another cover, and what is not one.
+    var dressed = b
+    for dress in [Dress.picture("0A1B2C3D"), .bound(style: 3, dye: 9), .bound(style: 0, dye: 0)] {
+        dressed.dress = dress
+        equal(try JSONDecoder().decode(Book.self, from: JSONEncoder().encode(dressed)).dress, dress, "cover round trip")
+    }
+    check(!dressed.wearsPicture, "a binding is no picture")
+    dressed.dress = .picture("0A1B2C3D")
+    check(dressed.wearsPicture, "a picture is one")
+    dressed.dress = nil
+    check(dressed == b, "back in its own cover")
+    for wrong in ["", "-", "cloth", "3", "x-4", "3-y", "-1-2"] { check(Dress(rawValue: wrong) == nil, "no cover: \(wrong)") }
 
     // One damaged mark must not cost the others, and an unknown colour falls back.
     var text = String(decoding: json, as: UTF8.self)

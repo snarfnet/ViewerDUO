@@ -50,7 +50,7 @@ final class Doorway: ObservableObject {
         var now: [String: String] = [:]
         for b in books {
             let hasCover = FileManager.default.fileExists(atPath: Library.coverURL(for: b.id).path)
-            now[b.id.uuidString] = "\(b.title)|\(b.author)|\(hasCover)"
+            now[b.id.uuidString] = "\(b.title)|\(b.author)|\(hasCover)" + (b.cover.map { "|" + $0 } ?? "")
         }
         guard now != before else { return }
         let index = CSSearchableIndex.default()

@@ -206,6 +206,8 @@ struct Book: Identifiable, Codable, Equatable, Hashable {
     var finishedAt: Date? = nil
     /// The work this is, if it was fetched as one of the classics ("aozora:1567").
     var origin: String? = nil
+    /// The cover chosen by the reader, as written by `Dress`. Nil: the one the book came with.
+    var cover: String? = nil
 
     init(id: UUID, title: String, author: String = "", fileName: String, format: BookFormat, addedAt: Date,
          lastOpened: Date? = nil, lastPage: Int = 0, lastOffset: Int = 0, pageCount: Int = 0,
@@ -230,7 +232,7 @@ struct Book: Identifiable, Codable, Equatable, Hashable {
 
     enum CodingKeys: String, CodingKey {
         case id, title, author, fileName, format, addedAt, lastOpened, lastPage, lastOffset, pageCount, bookmarks, rightToLeft, verticalText, turnStyle, hue, readingSeconds, favorite, layoutOverride, trimMargins, divideSpreads
-        case highlights, paceSeconds, paceProgress, finishedAt, origin
+        case highlights, paceSeconds, paceProgress, finishedAt, origin, cover
     }
 
     init(from decoder: Decoder) throws {
@@ -262,6 +264,7 @@ struct Book: Identifiable, Codable, Equatable, Hashable {
         self.paceProgress = try c.decodeIfPresent(Double.self, forKey: .paceProgress)
         self.finishedAt = try c.decodeIfPresent(Date.self, forKey: .finishedAt)
         self.origin = try c.decodeIfPresent(String.self, forKey: .origin)
+        self.cover = try c.decodeIfPresent(String.self, forKey: .cover)
     }
 
     private struct Lossy<Value: Decodable>: Decodable {
@@ -276,6 +279,20 @@ struct Book: Identifiable, Codable, Equatable, Hashable {
 
     /// How to divide spreads when opening: as chosen, or as the pictures suggest while no page number is in use yet.
     var dividing: Bool? { divideSpreads ?? (lastPage == 0 && bookmarks.isEmpty ? nil : false) }
+
+    var dress: Dress? {
+        get { cover.flatMap(Dress.init(rawValue:)) }
+        set { cover = newValue?.rawValue }
+    }
+
+    /// Whether the cover is a picture. The others are drawn from the title alone.
+    var wearsPicture: Bool {
+        switch dress {
+        case .picture: return true
+        case .bound: return false
+        case nil: return format != .txt
+        }
+    }
 
     enum Shelf { case unread, reading, finished }
 
@@ -297,6 +314,33 @@ struct Book: Identifiable, Codable, Equatable, Hashable {
         let keep = (paceSeconds ?? 0) > 1800 ? 0.94 : 1.0
         paceSeconds = (paceSeconds ?? 0) * keep + seconds
         paceProgress = (paceProgress ?? 0) * keep + share
+    }
+}
+
+/// A cover the reader gave a book in place of its own.
+enum Dress: Equatable, RawRepresentable {
+    /// A picture of theirs. The word is a new one for every picture, so that old ones are not mistaken for it.
+    case picture(String)
+    /// One of our bindings in one of the old colours, by their numbers.
+    case bound(style: Int, dye: Int)
+
+    init?(rawValue: String) {
+        let parts = rawValue.components(separatedBy: "-")
+        guard parts.count == 2 else { return nil }
+        if parts[0] == "picture" {
+            self = .picture(parts[1])
+        } else if let style = Int(parts[0]), let dye = Int(parts[1]), style >= 0, dye >= 0 {
+            self = .bound(style: style, dye: dye)
+        } else {
+            return nil
+        }
+    }
+
+    var rawValue: String {
+        switch self {
+        case .picture(let word): return "picture-\(word)"
+        case .bound(let style, let dye): return "\(style)-\(dye)"
+        }
     }
 }
 

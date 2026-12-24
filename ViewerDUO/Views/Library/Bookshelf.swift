@@ -7,6 +7,7 @@ enum ShelfAction {
     case favorite(Book)
     case finished(Book, Bool)
     case rename(Book)
+    case cover(Book)
     case delete(Book)
 }
 
@@ -214,6 +215,7 @@ struct BookMenu: View {
             Label(finished ? L10n.t("読みかけに戻す", "Mark as unfinished") : L10n.t("読了にする", "Mark as finished"), systemImage: finished ? "arrow.uturn.left.circle" : "checkmark.seal")
         }
         Button { act(.rename(book)) } label: { Label(L10n.rename, systemImage: "pencil") }
+        Button { act(.cover(book)) } label: { Label(L10n.t("表紙を替える", "Change cover"), systemImage: "paintpalette") }
         Divider()
         Button(role: .destructive) { act(.delete(book)) } label: { Label(L10n.delete, systemImage: "trash") }
     }

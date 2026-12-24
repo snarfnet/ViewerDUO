@@ -105,7 +105,7 @@ private struct SwingingCover: View, Animatable {
                 BookFace(book: book, image: CoverStore.shared.cached(book.id), rtl: rtl, size: size)
             } else {
                 Rectangle()
-                    .fill(Color(CoverArt(title: book.title, author: book.author).dye.light))
+                    .fill(Color(CoverArt(book).dye.light))
                     .overlay(LinearGradient(colors: [.black.opacity(0.30), .clear], startPoint: rtl ? .trailing : .leading, endPoint: .center))
                     .clipShape(RoundedRectangle(cornerRadius: 3))
             }

@@ -75,7 +75,7 @@ struct CoverGlow: View {
     @State private var glow: UIImage?
 
     var body: some View {
-        Color(CoverArt(title: book.title, author: book.author).dye.deep)
+        Color(CoverArt(book).dye.deep)
             .overlay {
                 if let glow { Image(uiImage: glow).resizable().interpolation(.high).scaledToFill().transition(.opacity) }
             }

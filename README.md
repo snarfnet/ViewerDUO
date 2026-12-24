@@ -20,7 +20,7 @@ Realistic page-curl book viewer for iPhone, iPad and iPhone Duo. Japanese / Engl
 - The story so far, written on the device (Apple Intelligence, iOS 26+)
 
 **Shelf**
-- Books on boards, as covers or with their backs to the room; series, favorites, filters, reading journal with a daily goal
+- Books on boards, as covers or with their backs to the room; every book can wear another cover, one of eight bindings in ten old colours or a photo; series, favorites, filters, reading journal with a daily goal
 - Books being read in the menu of the app icon and in the search of the device
 - Classics: opening lines, search and fetching of works from Aozora Bunko (16,000 texts) and Standard Ebooks
 

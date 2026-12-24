@@ -14,8 +14,14 @@ enum ImageLoader {
 
     /// Decode an image downsampled to at most `maxPixel` on its longest side (memory friendly for large scans).
     static func downsampled(_ url: URL, maxPixel: CGFloat) -> UIImage? {
-        let opts: [CFString: Any] = [kCGImageSourceShouldCache: false]
-        guard let src = CGImageSourceCreateWithURL(url as CFURL, opts as CFDictionary) else { return nil }
+        CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary).flatMap { downsampled($0, maxPixel: maxPixel) }
+    }
+
+    static func downsampled(_ data: Data, maxPixel: CGFloat) -> UIImage? {
+        CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary).flatMap { downsampled($0, maxPixel: maxPixel) }
+    }
+
+    private static func downsampled(_ src: CGImageSource, maxPixel: CGFloat) -> UIImage? {
         let thumbOpts: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,

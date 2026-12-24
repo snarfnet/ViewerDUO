@@ -8,22 +8,22 @@ final class SpineStore {
     private init() { memory.totalCostLimit = 24 << 20 }
 
     private func key(_ b: Book, _ size: CGSize, _ rtl: Bool) -> NSString {
-        "\(b.id)|\(b.title)|\(b.author)|\(Int(size.width))|\(Int(size.height))|\(rtl)" as NSString
+        "\(b.id)|\(b.title)|\(b.author)|\(b.cover ?? "")|\(Int(size.width))|\(Int(size.height))|\(rtl)" as NSString
     }
 
     func cached(_ b: Book, _ size: CGSize, rtl: Bool) -> UIImage? { memory.object(forKey: key(b, size, rtl)) }
 
     func image(for b: Book, _ size: CGSize, rtl: Bool) async -> UIImage {
         if let m = cached(b, size, rtl: rtl) { return m }
-        // A text book is bound here, so its back needs no picture.
+        // A book that was bound here needs no picture for its back.
         var picture: UIImage?
-        if b.format != .txt { picture = await CoverStore.shared.load(b.id) }
+        if b.wearsPicture { picture = await CoverStore.shared.load(b.id) }
         let cover = picture
         let image = await Task.detached(priority: .userInitiated) {
-            CoverArt(title: b.title, author: b.author).spine(size, scale: 3, cover: cover, rtl: rtl)
+            CoverArt(b).spine(size, scale: 3, cover: cover, rtl: rtl)
         }.value
         // Without its cover, which may still be in the making, the back is only a stopgap.
-        if b.format == .txt || cover != nil { memory.setObject(image, forKey: key(b, size, rtl), cost: Int(size.width * size.height) * 36) }
+        if !b.wearsPicture || cover != nil { memory.setObject(image, forKey: key(b, size, rtl), cost: Int(size.width * size.height) * 36) }
         return image
     }
 }
@@ -158,7 +158,7 @@ private struct BookBack: View {
     @State private var image: UIImage?
 
     private struct Key: Hashable {
-        var id: UUID, title: String, author: String, width: CGFloat, rtl: Bool, version: Int
+        var id: UUID, title: String, author: String, cover: String?, width: CGFloat, rtl: Bool, version: Int
     }
 
     private var book: Book { place.book }
@@ -166,7 +166,7 @@ private struct BookBack: View {
     var body: some View {
         let size = place.size
         Button(action: onTurn) {
-            Color(CoverArt(title: book.title, author: book.author).dye.base)
+            Color(CoverArt(book).dye.base)
                 .overlay { if let picture = image ?? SpineStore.shared.cached(book, size, rtl: rtl) { Image(uiImage: picture).resizable() } }
                 .frame(width: size.width, height: size.height)
                 .clipShape(RoundedRectangle(cornerRadius: 1.8, style: .continuous))
@@ -194,7 +194,7 @@ private struct BookBack: View {
         .opacity(away ? 0 : 1)
         .allowsHitTesting(!away)
         .accessibilityHidden(away)
-        .task(id: Key(id: book.id, title: book.title, author: book.author, width: size.width, rtl: rtl, version: version)) {
+        .task(id: Key(id: book.id, title: book.title, author: book.author, cover: book.cover, width: size.width, rtl: rtl, version: version)) {
             image = await SpineStore.shared.image(for: book, size, rtl: rtl)
         }
     }

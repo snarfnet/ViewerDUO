@@ -14,6 +14,8 @@ spines_ivory -screenshot spines_out -desk ivory
 classics_read
 journal
 series
+cover
+cover_ivory -screenshot cover -desk ivory
 settings
 reader
 title
@@ -44,6 +46,7 @@ en_classics_work -screenshot classics_work -AppleLanguages (en) -AppleLocale en_
 en_classics_read -screenshot classics_read -AppleLanguages (en) -AppleLocale en_US
 en_journal -screenshot journal -AppleLanguages (en) -AppleLocale en_US
 en_quiet -screenshot quiet -AppleLanguages (en) -AppleLocale en_US
+en_cover -screenshot cover -AppleLanguages (en) -AppleLocale en_US
 en_title -screenshot title -AppleLanguages (en) -AppleLocale en_US
 en_look -screenshot look -AppleLanguages (en) -AppleLocale en_US
 classics_marble -screenshot classics_work -desk marble

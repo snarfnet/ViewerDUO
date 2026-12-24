@@ -6,6 +6,34 @@ import UIKit
 struct CoverArt {
     enum Binding: Int, CaseIterable { case pattern, paperback, moon, cloth }
 
+    /// Everything a book can be bound in: patterned paper in five kinds, and the others.
+    enum Style: Int, CaseIterable, Identifiable {
+        case waves, hemp, rings, arrows, stripes, paperback, moon, cloth
+        var id: Int { rawValue }
+
+        var binding: Binding {
+            switch self {
+            case .paperback: return .paperback
+            case .moon: return .moon
+            case .cloth: return .cloth
+            default: return .pattern
+            }
+        }
+
+        var name: String {
+            switch self {
+            case .waves: return L10n.t("青海波", "Waves")
+            case .hemp: return L10n.t("麻の葉", "Hemp leaf")
+            case .rings: return L10n.t("七宝", "Rings")
+            case .arrows: return L10n.t("矢絣", "Arrows")
+            case .stripes: return L10n.t("縞", "Stripes")
+            case .paperback: return L10n.t("文庫", "Paperback")
+            case .moon: return L10n.t("月夜", "Moonlight")
+            case .cloth: return L10n.t("布装", "Cloth")
+            }
+        }
+    }
+
     struct Dye {
         let base, deep, light, trim: UIColor
     }
@@ -14,6 +42,12 @@ struct CoverArt {
 
     private static func rgb(_ hex: UInt32) -> UIColor {
         UIColor(red: CGFloat(hex >> 16 & 255) / 255, green: CGFloat(hex >> 8 & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: 1)
+    }
+
+    /// What the dyes are called, in the same order.
+    static var dyeNames: [String] {
+        [L10n.t("藍", "Indigo"), L10n.t("臙脂", "Crimson"), L10n.t("松葉", "Pine"), L10n.t("山吹", "Gold"), L10n.t("古代紫", "Purple"),
+         L10n.t("柿", "Persimmon"), L10n.t("浅葱", "Turquoise"), L10n.t("鶯", "Warbler"), L10n.t("墨", "Ink"), L10n.t("茶", "Tea")]
     }
 
     /// Traditional colours: indigo, crimson, pine, gold, purple, persimmon, turquoise, bush warbler, ink, tea.
@@ -36,20 +70,31 @@ struct CoverArt {
 
     let title: String
     let author: String
-    let binding: Binding
-    let dye: Dye
+    let style: Style
+    /// Number of the dye.
+    let colour: Int
+    var binding: Binding { style.binding }
+    var dye: Dye { Self.dyes[colour] }
     private let seed: UInt64
     /// Titles with Japanese in them are lettered down the cover.
     private let vertical: Bool
 
-    init(title: String, author: String) {
+    init(_ book: Book) { self.init(title: book.title, author: book.author, dress: book.dress) }
+
+    init(title: String, author: String, dress: Dress? = nil) {
         // "Vol. 2" is one word on a cover.
         self.title = title.trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: "([Vv]ol\\.?|[Nn]o\\.?|[Pp]art|[Bb]ook) (?=[0-9IVX]+$)", with: "$1\u{00A0}", options: .regularExpression)
         self.author = author
         seed = (SeriesName.parse(title)?.key ?? title).seed
-        binding = Binding(rawValue: Int(seed % 4)) ?? .cloth
-        dye = Self.dyes[Int(seed / 7 % UInt64(Self.dyes.count))]
+        if case .bound(let style, let dye)? = dress, let chosen = Style(rawValue: style) {
+            self.style = chosen
+            colour = dye % Self.dyes.count
+        } else {
+            let binding = Binding(rawValue: Int(seed % 4)) ?? .cloth
+            style = binding == .pattern ? Style(rawValue: Int(seed / 11 % 5)) ?? .waves : Style.allCases.first { $0.binding == binding } ?? .cloth
+            colour = Int(seed / 7 % UInt64(Self.dyes.count))
+        }
         vertical = title.unicodeScalars.contains { (0x3040...0x30FF).contains($0.value) || (0x3400...0x9FFF).contains($0.value) }
     }
 
@@ -76,12 +121,12 @@ struct CoverArt {
     /// Patterned paper with a title slip, as on Japanese books of old.
     private func pattern(_ cg: CGContext) {
         fill(cg, dye.base, dye.deep, to: CGPoint(x: w * 0.4, y: h))
-        switch seed / 11 % 5 {
-        case 0: waves(cg)
-        case 1: hemp(cg)
-        case 2: rings(cg)
-        case 3: arrows(cg)
-        default: stripes(cg)
+        switch style {
+        case .hemp: hemp(cg)
+        case .rings: rings(cg)
+        case .arrows: arrows(cg)
+        case .stripes: stripes(cg)
+        default: waves(cg)
         }
         fill(cg, UIColor(white: 1, alpha: 0.07), UIColor(white: 0, alpha: 0.22), to: CGPoint(x: 0, y: h))
         if vertical {

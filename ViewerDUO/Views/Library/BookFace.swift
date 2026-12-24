@@ -32,7 +32,7 @@ struct CoverImage: View {
 
     var body: some View {
         CoverLoader(book: book, version: version) { image in
-            Color(CoverArt(title: book.title, author: book.author).dye.base)
+            Color(CoverArt(book).dye.base)
                 .overlay { if let image { Image(uiImage: image).resizable().scaledToFill() } }
                 .clipped()
         }
@@ -76,7 +76,7 @@ struct BookFace: View {
         let outer = size.width * 0.022, inner = size.width * 0.010
         let shape = UnevenRoundedRectangle(topLeadingRadius: rtl ? outer : inner, bottomLeadingRadius: rtl ? outer : inner,
                                            bottomTrailingRadius: rtl ? inner : outer, topTrailingRadius: rtl ? inner : outer, style: .continuous)
-        return Color(CoverArt(title: book.title, author: book.author).dye.base)
+        return Color(CoverArt(book).dye.base)
             .overlay { if let image { Image(uiImage: image).resizable().scaledToFill() } }
             .overlay { BookLight(rtl: rtl) }
             .frame(width: board.width, height: board.height)

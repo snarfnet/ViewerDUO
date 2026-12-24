@@ -375,7 +375,7 @@ final class Library: ObservableObject {
     private func restoreMissingCovers() {
         let renew = UserDefaults.standard.integer(forKey: "coverEdition") < CoverStore.edition
         UserDefaults.standard.set(CoverStore.edition, forKey: "coverEdition")
-        for b in books where (renew && b.format.isReflowable) || !FileManager.default.fileExists(atPath: Self.coverURL(for: b.id).path) {
+        for b in books where (renew && (b.format.isReflowable || !b.wearsPicture)) || !FileManager.default.fileExists(atPath: Self.coverURL(for: b.id).path) {
             CoverStore.shared.generate(for: b, fileURL: fileURL(for: b)) { [weak self] in self?.coverVersion += 1 }
         }
     }
@@ -396,9 +396,25 @@ final class Library: ObservableObject {
         books[i].title = t
         books[i].author = author.trimmingCharacters(in: .whitespacesAndNewlines)
         save()
-        if book.format.isReflowable {
+        if book.format.isReflowable || !books[i].wearsPicture {
             CoverStore.shared.generate(for: books[i], fileURL: fileURL(for: book)) { [weak self] in self?.coverVersion += 1 }
         }
+    }
+
+    /// Gives a book another cover, or back the one it came with; `picture` is what it looks like, if that is known.
+    func dress(_ book: Book, _ dress: Dress?, picture: UIImage?) {
+        guard let i = books.firstIndex(where: { $0.id == book.id }) else { return }
+        books[i].dress = dress
+        save()
+        if let picture {
+            CoverStore.shared.put(picture, on: book.id)
+            coverVersion += 1
+            return
+        }
+        // Nobody should take the old one for the new one while that is being made.
+        try? FileManager.default.removeItem(at: Self.coverURL(for: book.id))
+        CoverStore.shared.forget(book.id)
+        CoverStore.shared.generate(for: books[i], fileURL: fileURL(for: book)) { [weak self] in self?.coverVersion += 1 }
     }
 
     func markOpened(_ book: Book) {

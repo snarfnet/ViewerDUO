@@ -340,6 +340,30 @@ final class FlowTests: XCTestCase {
         wait("the covers") { button("背表紙で並べる").exists && book(guide).isHittable }
     }
 
+    /// Another binding from the menu of a book, and back again.
+    func testCover() {
+        XCTAssertTrue(book(story).waitForExistence(timeout: 8), "no sample book on the shelf")
+        book(story).press(forDuration: 1.1)
+        tap("表紙を替える")
+        wait("the covers to choose from") { button("七宝").isHittable }
+        tap("七宝")
+        tap("臙脂")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        snap("covers")
+        tap("完了")
+        wait("the shelf") { button("本を追加").isHittable }
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        snap("bound")
+        book(story).press(forDuration: 1.1)
+        tap("表紙を替える")
+        wait("the binding to be known") { button("七宝").isSelected && button("臙脂").isSelected }
+        tap("おまかせ")
+        tap("完了")
+        wait("the shelf") { button("本を追加").isHittable }
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        snap("as_it_was")
+    }
+
     func testTwoBooksTurnTogether() {
         tap("２冊を比較")
         tap(guide)

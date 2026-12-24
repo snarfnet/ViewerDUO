@@ -44,26 +44,54 @@ final class CoverStore {
     func generate(for book: Book, fileURL: URL, completion: @escaping () -> Void) {
         queue.async {
             var image: UIImage?
-            switch book.format {
-            case .pdf:
-                if let src = PDFSource(url: fileURL) { image = Self.firstPage(of: src) }
-            case .zip, .rar, .images:
-                let pages = book.format == .images ? ArchiveExtractor.listImages(in: fileURL)
-                    : ((try? ArchiveExtractor.imagePages(fileURL: fileURL, format: book.format, bookID: book.id)) ?? [])
-                if let first = pages.first { image = Self.firstPage(of: ImageSource(urls: [first])) }
-            case .epub:
-                if let pkg = try? EPUBParser.open(fileURL: fileURL, bookID: book.id), let c = pkg.coverImage {
-                    image = Self.firstPage(of: ImageSource(urls: [c]))
-                }
-                if image == nil { image = CoverArt(title: book.title, author: book.author).image() }
-            case .txt:
-                image = CoverArt(title: book.title, author: book.author).image()
+            switch book.dress {
+            // The reader's own picture cannot be made again, only left as it is.
+            case .picture where FileManager.default.fileExists(atPath: Library.coverURL(for: book.id).path): break
+            case .bound: image = CoverArt(book).image()
+            default: image = Self.own(book, fileURL: fileURL) ?? (book.format.isReflowable ? CoverArt(title: book.title, author: book.author).image() : nil)
             }
-            if let image, let data = image.jpegData(compressionQuality: 0.88) {
-                try? data.write(to: Library.coverURL(for: book.id), options: .atomic)
-                self.keep(image, for: book.id)
-            }
+            if let image { self.write(image, for: book.id) }
             DispatchQueue.main.async(execute: completion)
+        }
+    }
+
+    /// Puts a picture on a book. It shows at once, the file follows.
+    func put(_ picture: UIImage, on id: UUID) {
+        keep(picture, for: id)
+        queue.async { self.write(picture, for: id) }
+    }
+
+    private func write(_ image: UIImage, for id: UUID) {
+        guard let data = image.jpegData(compressionQuality: 0.88) else { return }
+        try? data.write(to: Library.coverURL(for: id), options: .atomic)
+        keep(image, for: id)
+    }
+
+    /// The cover a book brings along, if it does.
+    static func own(_ book: Book, fileURL: URL) -> UIImage? {
+        switch book.format {
+        case .pdf:
+            return PDFSource(url: fileURL).flatMap { firstPage(of: $0) }
+        case .zip, .rar, .images:
+            let pages = book.format == .images ? ArchiveExtractor.listImages(in: fileURL)
+                : ((try? ArchiveExtractor.imagePages(fileURL: fileURL, format: book.format, bookID: book.id)) ?? [])
+            return pages.first.flatMap { firstPage(of: ImageSource(urls: [$0])) }
+        case .epub:
+            return (try? EPUBParser.open(fileURL: fileURL, bookID: book.id))?.coverImage.flatMap { firstPage(of: ImageSource(urls: [$0])) }
+        case .txt:
+            return nil
+        }
+    }
+
+    /// A picture cut to the shape of a cover, from its middle.
+    static func cut(_ picture: UIImage) -> UIImage {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 2
+        format.opaque = true
+        let room = CoverArt.size, k = max(room.width / max(1, picture.size.width), room.height / max(1, picture.size.height))
+        let size = CGSize(width: picture.size.width * k, height: picture.size.height * k)
+        return UIGraphicsImageRenderer(size: room, format: format).image { _ in
+            picture.draw(in: CGRect(x: (room.width - size.width) / 2, y: (room.height - size.height) / 2, width: size.width, height: size.height))
         }
     }
 
