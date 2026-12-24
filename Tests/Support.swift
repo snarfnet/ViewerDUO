@@ -6,6 +6,11 @@ enum Library {
     static func cacheDir(for id: UUID) -> URL { root.appendingPathComponent(id.uuidString) }
 }
 
+#if !canImport(QuartzCore)
+typealias CFTimeInterval = Double
+func CACurrentMediaTime() -> CFTimeInterval { ProcessInfo.processInfo.systemUptime }
+#endif
+
 var checks = 0
 var failures = 0
 

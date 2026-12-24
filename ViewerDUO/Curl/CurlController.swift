@@ -43,6 +43,8 @@ final class CurlController: ObservableObject {
     private(set) var slideMode = false
     private var slideOffset: CGFloat = 0
     private var slideStartX: CGFloat = 0
+    /// Where the pages were when the finger caught them.
+    private var slideBase: CGFloat = 0
     private var slideDragging = false
     private var slideAnim: (from: CGFloat, to: CGFloat, start: CFTimeInterval, duration: CFTimeInterval, step: Int)?
     /// Screen x of the fold on iPhone Duo (reserved division region). Nil = centre of the view.
@@ -91,6 +93,8 @@ final class CurlController: ObservableObject {
 
     /// A second tap during a turn is not lost; the next page follows at once.
     private var queuedTurn: (direction: Int, following: Bool)?
+    /// Nor is a swipe that begins while the last page is still going over: it takes hold of its own page once that one lies flat.
+    private var waitingPan: (start: CGPoint, now: CGPoint, velocity: CGPoint?)?
 
     private var turnsSinceJump = 0
     /// A jump asked for while the text was being laid out; carried out as soon as the pages are known.
@@ -285,8 +289,13 @@ final class CurlController: ObservableObject {
     private func dropPageState() {
         textMaps.removeAll()
         press = .none
-        queuedTurn = nil
+        forgetWaiting()
         ink.clear()
+    }
+
+    private func forgetWaiting() {
+        queuedTurn = nil
+        waitingPan = nil
     }
 
     /// Cutting the empty border needs a look at the pages first. The book stays readable meanwhile and settles once it is done.
@@ -395,7 +404,7 @@ final class CurlController: ObservableObject {
         }
         let p = min(max(0, target), pageCount - 1)
         ink.clear()
-        queuedTurn = nil
+        forgetWaiting()
         engine.cancelTurn()
         resetSlide()
         isTurning = false
@@ -449,6 +458,7 @@ final class CurlController: ObservableObject {
         guard !isLoading else { return false }
         if engine.isAnimating || slideAnim != nil {
             queuedTurn = (direction, following)
+            hurry()
             return true
         }
         guard !engine.isTurning else { return false }
@@ -485,6 +495,28 @@ final class CurlController: ObservableObject {
         if direction > 0 { onPastEnd?() }
     }
 
+    /// Whoever leafs quickly should not have to wait for each page to come to rest.
+    private func hurry() {
+        engine.hurry()
+        let now = CACurrentMediaTime(), rest = 0.1
+        if let a = slideAnim, a.start + a.duration - now > rest { slideAnim = (slideOffset, a.to, now, rest, a.step) }
+    }
+
+    /// What was asked for during the last turn. True if there is something to animate again.
+    private func goOn() -> Bool {
+        if turnQueued() {
+            if waitingPan != nil { hurry() }
+            return true
+        }
+        guard let pan = waitingPan else { return false }
+        waitingPan = nil
+        guard panBegan(at: pan.start) else { return false }
+        panMoved(to: pan.now)
+        guard let velocity = pan.velocity else { return false }
+        panEnded(velocity: velocity)
+        return true
+    }
+
     private func turnQueued() -> Bool {
         guard let (direction, following) = queuedTurn else { return false }
         queuedTurn = nil
@@ -505,12 +537,27 @@ final class CurlController: ObservableObject {
         }
         ink.clear()
         if slideMode {
-            guard !isLoading, slideAnim == nil else { return false }
+            guard !isLoading else { return false }
+            if let a = slideAnim {
+                // The finger catches the pages on their way. Those that were leaving have left.
+                stopAnimating()
+                slideAnim = nil
+                queuedTurn = nil
+                if a.step != 0 {
+                    slideOffset += CGFloat(a.step) * slideSpan
+                    engine.step(a.step)
+                }
+            }
             slideDragging = true
             slideStartX = screen.x
-            slideOffset = 0
+            slideBase = slideOffset
             isTurning = true
             onTouchTurn?()
+            return true
+        }
+        if !isLoading, engine.isAnimating {
+            waitingPan = (screen, screen, nil)
+            hurry()
             return true
         }
         guard !isLoading, !engine.isTurning, let dir = engine.directionForTouch(at: screen) else {
@@ -529,8 +576,12 @@ final class CurlController: ObservableObject {
     }
 
     func panMoved(to screen: CGPoint) {
+        if waitingPan != nil {
+            waitingPan?.now = screen
+            return
+        }
         if slideDragging {
-            var dx = (screen.x - slideStartX) * engine.layout.baseFlip
+            var dx = slideBase + (screen.x - slideStartX) * engine.layout.baseFlip
             // Nothing beyond the first or last spread: let the pages stretch a little and spring back.
             if (dx < 0 && !engine.canGoForward) || (dx > 0 && !engine.canGoBackward) { dx *= 0.28 }
             slideOffset = dx
@@ -542,6 +593,10 @@ final class CurlController: ObservableObject {
     }
 
     func panEnded(velocity: CGPoint) {
+        if waitingPan != nil {
+            waitingPan?.velocity = velocity
+            return
+        }
         if slideDragging {
             slideDragging = false
             let vx = velocity.x * engine.layout.baseFlip
@@ -622,7 +677,7 @@ final class CurlController: ObservableObject {
                 slideOffset = 0
                 isTurning = false
                 if a.step != 0 { engine.step(a.step) }
-                _ = turnQueued()
+                _ = goOn()
             }
             requestDraw()
             return slideAnim != nil
@@ -631,7 +686,7 @@ final class CurlController: ObservableObject {
         requestDraw()
         if !moving && engine.turn == nil {
             isTurning = false
-            return turnQueued()
+            return goOn()
         }
         return moving
     }
@@ -655,6 +710,7 @@ final class CurlController: ObservableObject {
         slideAnim = nil
         slideDragging = false
         slideOffset = 0
+        slideBase = 0
     }
 
     // MARK: - Display link

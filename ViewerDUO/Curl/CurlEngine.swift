@@ -1,6 +1,7 @@
 import Foundation
-import CoreGraphics
+#if canImport(QuartzCore)
 import QuartzCore
+#endif
 
 /// Geometry of the open book inside the view.
 struct BookLayout: Equatable {
@@ -258,6 +259,13 @@ final class CurlEngine {
         t.anim = Animation(from: t.start, to: t.target, startTime: now, duration: 0.62, arc: ph * 0.22, completes: true)
         turn = t
         return true
+    }
+
+    /// The next page is already waiting: whatever is left of this turn takes no longer than a blink.
+    func hurry(rest: CFTimeInterval = 0.1, now: CFTimeInterval = CACurrentMediaTime()) {
+        guard var t = turn, let a = t.anim, a.startTime + a.duration - now > rest else { return }
+        t.anim = Animation(from: t.finger, to: a.to, startTime: now, duration: rest, arc: 0, completes: a.completes)
+        turn = t
     }
 
     /// Advances animations. Returns true while something is still moving.

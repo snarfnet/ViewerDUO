@@ -21,6 +21,7 @@ testReadingLog()
 testPainting()
 testSeries()
 testSpines()
+testTurns()
 testTextMap()
 TextMarkup.rareTable = { try? String(contentsOfFile: "ViewerDUO/Resources/gaiji.txt", encoding: .utf8) }
 testMarkup()
