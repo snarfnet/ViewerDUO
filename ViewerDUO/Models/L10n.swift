@@ -3,12 +3,12 @@ import Foundation
 enum L10n {
     static let isJa: Bool = Locale.preferredLanguages.first?.hasPrefix("ja") ?? false
     static func t(_ ja: String, _ en: String) -> String { isJa ? ja : en }
+    /// Dates follow the language of the words around them.
+    static let locale = isJa ? Locale(identifier: "ja_JP") : Locale.current
 
     static var appName: String { "Viewer DUO" }
-    static var library: String { t("ライブラリ", "Library") }
     static var librarySubtitle: String { t("紙のように、めくる。", "Turn pages like paper.") }
     static var addBooks: String { t("本を追加", "Add books") }
-    static var importHint: String { t("PDF・EPUB・TXT・ZIP・RAR（CBZ/CBR）に対応", "PDF, EPUB, TXT, ZIP and RAR (CBZ/CBR)") }
     static var emptyTitle: String { t("まだ本がありません", "No books yet") }
     static var emptyBody: String { t("「本を追加」からファイルを取り込んでください。\nPDF / EPUB / TXT / ZIP / RAR / 画像フォルダ", "Tap Add books to import files.\nPDF / EPUB / TXT / ZIP / RAR / image folders") }
     static var importing: String { t("取り込み中…", "Importing…") }
@@ -16,7 +16,6 @@ enum L10n {
     static var turnStyle: String { t("めくり方", "Page turn") }
     static var turnCurl: String { t("紙をめくる", "Paper curl") }
     static var turnSlide: String { t("2枚ずつスライド", "Slide two at a time") }
-    static var slideHint: String { t("左右にスワイプすると2枚とも切り替わります", "Swipe left or right to change both pages") }
     static var delete: String { t("削除", "Delete") }
     static var deleteConfirm: String { t("この本を削除しますか？", "Delete this book?") }
     static var deleteMessage: String { t("ライブラリから取り除きます。元のファイルには影響しません。", "It will be removed from the library. The original file is untouched.") }
@@ -65,36 +64,29 @@ enum L10n {
     static var noResults: String { t("見つかりませんでした", "No matches") }
     static var searchUnavailable: String { t("この形式では本文検索を使えません", "Text search is not available for this format") }
     static var page: String { t("ページ", "Page") }
-    static var pagesFormat: String { t("%dページ", "%d pages") }
     static var importFailed: String { t("取り込めませんでした", "Import failed") }
     static var importFailedBody: String { t("対応していない形式か、壊れたファイルです。iCloudのファイルは通信できる状態でもう一度お試しください。", "The file is unsupported or damaged. For iCloud files, try again while online.") }
     static var openFailed: String { t("この本を開けません", "This book cannot be opened") }
     static var loading: String { t("読み込み中…", "Loading…") }
     static var chapterN: String { t("第%d章", "Chapter %d") }
-    static var noImages: String { t("画像が見つかりません", "No images found") }
-    static var readerHint: String { t("端からドラッグでめくる／中央タップで操作を表示", "Drag from the edge to turn / tap the center for controls") }
     static var sort: String { t("並べ替え", "Sort") }
     static var sortRecent: String { t("最近開いた順", "Recently opened") }
     static var sortTitle: String { t("タイトル順", "Title") }
+    static var sortAuthor: String { t("著者順", "Author") }
     static var sortAdded: String { t("追加した順", "Date added") }
     static var version: String { t("バージョン", "Version") }
     static var continueReading: String { t("続きから読む", "Continue reading") }
-    static var zoom: String { t("拡大", "Zoom") }
     static var zoomHint: String { t("ピンチで拡大、タップで閉じる", "Pinch to zoom, tap to close") }
     static var duoTitle: String { "iPhone Duo" }
     static var duoBody: String { t("iPhone Duoを開くと、ヒンジを本の背にした見開き表示になります。", "On iPhone Duo the hinge becomes the spine of an open book.") }
     static var supportedFormats: String { t("対応形式", "Formats") }
     static var privacyNote: String { t("本はすべて端末内に保存され、外部へ送信されません。", "Every book stays on your device. Nothing is uploaded.") }
     static var sample: String { t("サンプル", "Sample") }
-    static var autoRead: String { t("自動で読む", "Hands-free reading") }
-    static var readAloud: String { t("読み上げ（ページも自動でめくる）", "Read aloud (turns the pages too)") }
     static var autoTurn: String { t("自動でめくる", "Turn pages automatically") }
     static var everyNSeconds: String { t("%d秒ごと", "Every %d seconds") }
     static var stopAuto: String { t("自動読書を止める", "Stop hands-free reading") }
     static var speechRate: String { t("読み上げの速さ", "Reading speed") }
     static var nothingToRead: String { t("読み上げられる文字がありません", "There is no text to read aloud") }
-    static var readingAloudHint: String { t("読み上げ中・中央タップで止めるボタン", "Reading aloud · tap the center for the stop button") }
-    static var autoTurnHint: String { t("自動でめくっています・中央タップで止めるボタン", "Turning automatically · tap the center for the stop button") }
     static var nextPage: String { t("次のページ", "Next page") }
     static var previousPage: String { t("前のページ", "Previous page") }
     static var bookPage: String { t("本のページ", "Book page") }
@@ -103,19 +95,21 @@ enum L10n {
         t("""
         Viewer DUOは、紙の本をめくる感触をそのまま画面に持ち込んだ書籍ビューアです。
 
-        ページは1枚ずつ物理的な紙としてシミュレートされ、指の動きに合わせて曲がり、影を落とし、手を離すと自然に落ち着きます。
+        ページは1枚ずつ物理的な紙として計算され、指の動きに合わせて曲がり、影を落とし、手を離すと自然に落ち着きます。
 
-        対応形式：PDF、EPUB（漫画の固定レイアウトも可）、TXT、ZIP/CBZ、RAR/CBR、画像フォルダ。
-        文字の本は、書体・大きさ・行間・縦書きを自由に変えられます。
+        気に入った一節に線を引き、声で読んでもらい、雨の音を聴きながら読む。読んだ日には、本棚の暦に表紙が並びます。
+
+        対応形式：PDF、EPUB（漫画の固定レイアウトも可）、TXT（青空文庫のふりがな・傍点も）、ZIP/CBZ、RAR/CBR、画像フォルダ。
 
         本はすべて端末内に保存され、外部へ送信されることはありません。
         """, """
         Viewer DUO brings the feel of turning real paper to the screen.
 
-        Each page is simulated as a physical sheet: it bends with your finger, casts a shadow, and settles naturally when you let go.
+        Each page is worked out as a physical sheet: it bends with your finger, casts a shadow, and settles naturally when you let go.
+
+        Mark a passage you like, have the book read to you, read to the sound of rain. On the days you read, covers fill the calendar.
 
         Formats: PDF, EPUB (including fixed-layout comics), TXT, ZIP/CBZ, RAR/CBR and image folders.
-        For text books you can change the typeface, size, line spacing and vertical writing.
 
         Every book stays on your device. Nothing is uploaded.
         """)
@@ -130,12 +124,10 @@ enum L10n {
         return m == 0 ? t("約\(h)時間", "\(h) h") : t("\(h)時間\(m)分", "\(h) h \(m) min")
     }
 
-    /// "読書 1時間5分" / "Read 1h 5m"; nil under a minute.
-    static func readingTime(_ seconds: Double) -> String? {
-        let minutes = Int(seconds / 60)
-        guard minutes >= 1 else { return nil }
-        let h = minutes / 60, m = minutes % 60
-        if h > 0 { return t("読書 \(h)時間\(m)分", "Read \(h)h \(m)m") }
-        return t("読書 \(m)分", "Read \(m)m")
-    }
+    /// "木" / "T".
+    static func weekday(_ date: Date) -> String { date.formatted(.dateTime.weekday(.narrow).locale(locale)) }
+    /// "12月24日(木)" / "Thu, Dec 24".
+    static func dayName(_ date: Date) -> String { date.formatted(.dateTime.month().day().weekday(.abbreviated).locale(locale)) }
+    /// "2026年12月" / "December 2026".
+    static func monthName(_ date: Date) -> String { date.formatted(.dateTime.year().month(.wide).locale(locale)) }
 }

@@ -1,6 +1,7 @@
 import Foundation
-import UIKit
 import PDFKit
+import UIKit
+import UniformTypeIdentifiers
 
 @MainActor
 final class Library: ObservableObject {
@@ -57,9 +58,7 @@ final class Library: ObservableObject {
             seedDemo()
         } else if !UserDefaults.standard.bool(forKey: "seededSample") {
             UserDefaults.standard.set(true, forKey: "seededSample")
-            if books.isEmpty {
-                seedSampleBook(title: L10n.t("Viewer DUO の使い方", "How to use Viewer DUO"), author: L10n.sample)
-            }
+            if books.isEmpty { seedSamples() }
         }
         if !ScreenshotMode.isActive { restoreMissingCovers() }
     }
@@ -158,6 +157,13 @@ final class Library: ObservableObject {
         switch order {
         case "title": return books.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
         case "added": return books.sorted { $0.addedAt > $1.addedAt }
+        case "author":
+            // Books without an author come last instead of first.
+            return books.sorted { a, b in
+                if a.author.isEmpty != b.author.isEmpty { return b.author.isEmpty }
+                let c = a.author.localizedStandardCompare(b.author)
+                return c == .orderedSame ? a.title.localizedStandardCompare(b.title) == .orderedAscending : c == .orderedAscending
+            }
         default: return books.sorted { ($0.lastOpened ?? $0.addedAt) > ($1.lastOpened ?? $1.addedAt) }
         }
     }
@@ -207,6 +213,38 @@ final class Library: ObservableObject {
         }
         if !result.0.isEmpty { save() }
         return (result.0, result.1)
+    }
+
+    /// Files dragged in from another app. Returns how many could not be taken.
+    func importDropped(_ providers: [NSItemProvider], types: [UTType]) async -> Int {
+        var files: [URL] = []
+        for p in providers {
+            if let f = await Self.receive(p, types: types) { files.append(f) }
+        }
+        let failed = await importFiles(files).failed
+        for f in files { try? FileManager.default.removeItem(at: f.deletingLastPathComponent()) }
+        return failed + providers.count - files.count
+    }
+
+    /// The file behind a dragged item, copied into a folder of its own because the original goes away again.
+    nonisolated private static func receive(_ provider: NSItemProvider, types: [UTType]) async -> URL? {
+        guard let id = provider.registeredTypeIdentifiers.first(where: { id in
+            UTType(id).map { t in types.contains { t.conforms(to: $0) } } ?? false
+        }) else { return nil }
+        let name = provider.suggestedName
+        return await withCheckedContinuation { done in
+            _ = provider.loadFileRepresentation(forTypeIdentifier: id) { url, _ in
+                guard let url else { return done.resume(returning: nil) }
+                let dir = FileManager.default.temporaryDirectory.appendingPathComponent("drop-" + UUID().uuidString, isDirectory: true)
+                // The system may hand over a file with a made-up name; the one shown in the other app is better.
+                var file = url.lastPathComponent
+                if let name, !name.isEmpty { file = (name as NSString).pathExtension.isEmpty ? name + "." + url.pathExtension : name }
+                let copy = dir.appendingPathComponent(file.replacingOccurrences(of: "/", with: "-"))
+                let ok = (try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)) != nil
+                    && (try? FileManager.default.copyItem(at: url, to: copy)) != nil
+                done.resume(returning: ok ? copy : nil)
+            }
+        }
     }
 
     /// Opened from another app: import, then open the book straight away.
@@ -296,7 +334,7 @@ final class Library: ObservableObject {
         let sorted = files.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
         let parent = sorted.first?.deletingLastPathComponent().lastPathComponent ?? ""
         let generic: Set<String> = ["", "tmp", "Inbox", "Downloads", "Documents", "Pictures"]
-        let title = generic.contains(parent) || parent.hasPrefix("com.") || parent.contains("-Inbox")
+        let title = generic.contains(parent) || parent.hasPrefix("com.") || parent.hasPrefix("drop-") || parent.contains("-Inbox")
             ? (sorted.first?.deletingPathExtension().lastPathComponent ?? L10n.imageBook) : parent
         return makeImageBook(from: sorted, title: title, coordinated: false)
     }
@@ -320,9 +358,11 @@ final class Library: ObservableObject {
         return Book(id: id, title: title, author: "", fileName: id.uuidString, format: .images, addedAt: Date(), pageCount: n)
     }
 
-    /// Covers live in Caches, which iOS may purge; rebuild any that went missing.
+    /// Rebuilds covers that went missing, and binds text books again when our own covers have changed.
     private func restoreMissingCovers() {
-        for b in books where !FileManager.default.fileExists(atPath: Self.coverURL(for: b.id).path) {
+        let renew = UserDefaults.standard.integer(forKey: "coverEdition") < CoverStore.edition
+        UserDefaults.standard.set(CoverStore.edition, forKey: "coverEdition")
+        for b in books where (renew && b.format.isReflowable) || !FileManager.default.fileExists(atPath: Self.coverURL(for: b.id).path) {
             CoverStore.shared.generate(for: b, fileURL: fileURL(for: b)) { [weak self] in self?.coverVersion += 1 }
         }
     }
@@ -331,6 +371,7 @@ final class Library: ObservableObject {
         try? FileManager.default.removeItem(at: fileURL(for: book))
         try? FileManager.default.removeItem(at: Self.cacheDir(for: book.id))
         try? FileManager.default.removeItem(at: Self.coverURL(for: book.id))
+        CoverStore.shared.forget(book.id)
         books.removeAll { $0.id == book.id }
         save()
     }
@@ -452,40 +493,110 @@ final class Library: ObservableObject {
 
     // MARK: - Sample / demo
 
-    private func sampleTextURL() -> URL? {
-        let name = L10n.isJa ? "sample_ja" : "sample_en"
-        return Bundle.main.url(forResource: name, withExtension: "txt")
+    /// Books that come with the app.
+    private enum Sample {
+        case guide, story
+
+        var file: String { self == .guide ? L10n.t("sample_ja", "sample_en") : L10n.t("restaurant_ja", "giant_en") }
+        var title: String {
+            self == .guide ? L10n.t("Viewer DUO の使い方", "How to use Viewer DUO") : L10n.t("注文の多い料理店", "The Selfish Giant")
+        }
+        var author: String { self == .guide ? L10n.sample : L10n.t("宮沢賢治", "Oscar Wilde") }
     }
 
+    /// A guide to the app and, so that the shelf does not start with a manual alone, a story out of copyright.
+    private func seedSamples() {
+        seed(.guide)
+        seed(.story)
+    }
+
+    /// Puts a sample on the shelf, under another title if one is given.
     @discardableResult
-    private func seedSampleBook(title: String, author: String, page: Int = 0) -> Book? {
-        guard let src = sampleTextURL() else { return nil }
+    private func seed(_ sample: Sample, title: String? = nil, author: String? = nil) -> Int? {
+        guard let src = Bundle.main.url(forResource: sample.file, withExtension: "txt") else { return nil }
         let id = UUID()
         let fileName = id.uuidString + ".txt"
         let dst = Self.booksDir.appendingPathComponent(fileName)
         try? FileManager.default.copyItem(at: src, to: dst)
-        let book = Book(id: id, title: title, author: author, fileName: fileName, format: .txt, addedAt: Date(), lastPage: page)
+        var book = Book(id: id, title: title ?? sample.title, author: author ?? sample.author, fileName: fileName, format: .txt, addedAt: Date())
+        if L10n.isJa, sample == .story {
+            // Set the way it was printed: down the page, bound on the right.
+            book.verticalText = true
+            book.rightToLeft = true
+        }
         books.append(book)
         save()
         CoverStore.shared.generate(for: book, fileURL: dst) { [weak self] in self?.coverVersion += 1 }
-        return book
+        return books.count - 1
     }
 
+    /// The book a screenshot opens.
+    func demoBook(for target: String) -> Book? {
+        switch target {
+        case "slide": return books.first { $0.format == .images }
+        case "reader", "chapters", "pages", "look", "listen", "guide", "scrub": return books.first { $0.title == Sample.guide.title }
+        default: return books.first { $0.title == Sample.story.title }
+        }
+    }
+
+    /// A library that has been lived in, for screenshots.
     private func seedDemo() {
         for b in books { delete(b) }
-        let titles: [(String, String)] = L10n.isJa
-            ? [("Viewer DUO の使い方", "サンプル"), ("吾輩は猫である", "夏目漱石"), ("走れメロス", "太宰治"), ("銀河鉄道の夜", "宮沢賢治"),
-               ("羅生門", "芥川龍之介"), ("こころ", "夏目漱石"), ("注文の多い料理店", "宮沢賢治"), ("蜘蛛の糸", "芥川龍之介"), ("人間失格", "太宰治")]
-            : [("How to use Viewer DUO", "Sample"), ("Pride and Prejudice", "Jane Austen"), ("Moby-Dick", "Herman Melville"),
-               ("The Great Gatsby", "F. Scott Fitzgerald"), ("Dracula", "Bram Stoker"), ("Jane Eyre", "Charlotte Brontë"),
-               ("Frankenstein", "Mary Shelley"), ("The Odyssey", "Homer"), ("Walden", "Henry David Thoreau")]
-        for (i, t) in titles.enumerated() {
-            seedSampleBook(title: t.0, author: t.1, page: 0)
-            if i > 0 {
-                books[books.count - 1].pageCount = 42
-                books[books.count - 1].lastPage = (i * 7) % 42
-                books[books.count - 1].lastOpened = Date().addingTimeInterval(-Double(i) * 3600)
+        log = ReadingLog()
+        let day: Double = 86_400
+        func put(_ sample: Sample, _ title: String? = nil, _ author: String? = nil, page: Int, days: Double, finished: Bool = false, hours: Double = 0.6) -> UUID? {
+            guard let i = seed(sample, title: title, author: author) else { return nil }
+            books[i].pageCount = 42
+            books[i].lastPage = page
+            books[i].readingSeconds = hours * 3600
+            books[i].paceSeconds = hours * 3600
+            books[i].paceProgress = max(0.02, Double(page) / 41)
+            if page > 0 || finished { books[i].lastOpened = Date().addingTimeInterval(-days * day) }
+            if finished { books[i].finishedAt = books[i].lastOpened }
+            return books[i].id
+        }
+        var ids: [UUID?] = []
+        ids.append(put(.story, page: 15, days: 0, hours: 0.9))
+        ids.append(put(.guide, page: 0, days: 0.3))
+        if L10n.isJa {
+            ids.append(put(.guide, "吾輩は猫である 上", "夏目漱石", page: 41, days: 12, finished: true, hours: 4))
+            ids.append(put(.guide, "吾輩は猫である 中", "夏目漱石", page: 24, days: 1, hours: 2.2))
+            ids.append(put(.guide, "吾輩は猫である 下", "夏目漱石", page: 0, days: 0))
+            ids.append(put(.guide, "銀河鉄道の夜", "宮沢賢治", page: 41, days: 3, finished: true, hours: 2.4))
+            ids.append(put(.guide, "走れメロス", "太宰治", page: 41, days: 6, finished: true, hours: 0.5))
+            ids.append(put(.guide, "羅生門", "芥川龍之介", page: 0, days: 0))
+            ids.append(put(.guide, "こころ", "夏目漱石", page: 9, days: 4, hours: 1.1))
+            ids.append(put(.guide, "蜘蛛の糸", "芥川龍之介", page: 0, days: 0))
+            ids.append(put(.guide, "人間失格", "太宰治", page: 41, days: 20, finished: true, hours: 3))
+        } else {
+            ids.append(put(.guide, "Sherlock Holmes Vol. 1", "Arthur Conan Doyle", page: 41, days: 12, finished: true, hours: 4))
+            ids.append(put(.guide, "Sherlock Holmes Vol. 2", "Arthur Conan Doyle", page: 24, days: 1, hours: 2.2))
+            ids.append(put(.guide, "Sherlock Holmes Vol. 3", "Arthur Conan Doyle", page: 0, days: 0))
+            ids.append(put(.guide, "Moby-Dick", "Herman Melville", page: 41, days: 3, finished: true, hours: 2.4))
+            ids.append(put(.guide, "Pride and Prejudice", "Jane Austen", page: 41, days: 6, finished: true, hours: 0.5))
+            ids.append(put(.guide, "The Great Gatsby", "F. Scott Fitzgerald", page: 0, days: 0))
+            ids.append(put(.guide, "Dracula", "Bram Stoker", page: 9, days: 4, hours: 1.1))
+            ids.append(put(.guide, "Jane Eyre", "Charlotte Brontë", page: 0, days: 0))
+            ids.append(put(.guide, "Walden", "Henry David Thoreau", page: 41, days: 20, finished: true, hours: 3))
+        }
+        if let i = books.firstIndex(where: { $0.id == ids[0] }) {
+            // The reader looks the words up and puts the marks where they belong.
+            let quotes: [(String, Highlight.Ink, String?)] = L10n.isJa
+                ? [("風がどうと吹いてきて、草はざわざわ、木の葉はかさかさ、木はごとんごとんと鳴りました。", .sky, "音だけで、山の気配が変わる"),
+                   ("ずいぶん痛快だろうねえ。", .lemon, nil), ("当軒は注文の多い料理店ですからどうかそこはご承知ください", .rose, nil)]
+                : [("He was a very selfish Giant.", .rose, nil), ("It was a large lovely garden, with soft green grass.", .leaf, nil),
+                   ("“I have many beautiful flowers,” he said; “but the children are the most beautiful flowers of all.”", .lemon, "The turning point")]
+            books[i].highlights = quotes.enumerated().map { n, q in
+                Highlight(page: 0, offset: n, length: 1, text: q.0, ink: q.1, note: q.2, createdAt: Date().addingTimeInterval(-Double(n) * day))
             }
+        }
+        // Which book on which day, counted back from today, and for how many minutes.
+        let journal: [(Int, Int, Double)] = [(0, 0, 13), (0, 3, 4), (1, 3, 26), (2, 5, 31), (3, 5, 22), (4, 8, 18), (5, 8, 24), (6, 6, 12), (8, 3, 35), (9, 3, 20),
+                                             (12, 2, 41), (13, 2, 28), (14, 2, 33), (16, 0, 15), (17, 8, 22), (20, 10, 47), (21, 10, 38), (22, 10, 25), (25, 6, 18),
+                                             (26, 5, 30), (27, 5, 14), (30, 2, 36), (31, 2, 44), (33, 8, 21), (36, 10, 27)]
+        for (back, which, minutes) in journal {
+            guard which < ids.count, let id = ids[which] else { continue }
+            log.add(seconds: minutes * 60, pages: Int(minutes * 0.8), book: id, on: Date().addingTimeInterval(-Double(back) * day))
         }
         if ScreenshotMode.target == "slide", let b = Self.demoImageBook() {
             books.insert(b, at: 0)
@@ -522,144 +633,5 @@ final class Library: ObservableObject {
             if let d = img.jpegData(compressionQuality: 0.9) { try? d.write(to: u); files.append(u) }
         }
         return makeImageBook(from: files, title: L10n.t("連番画像サンプル", "Numbered images"), coordinated: true)
-    }
-}
-
-// MARK: - Cover thumbnails
-
-final class CoverStore {
-    static let shared = CoverStore()
-    private let queue = DispatchQueue(label: "duo.covers", qos: .utility)
-    private var memory: [UUID: UIImage] = [:]
-    private let lock = NSLock()
-
-    func image(for id: UUID) -> UIImage? {
-        lock.lock()
-        if let m = memory[id] { lock.unlock(); return m }
-        lock.unlock()
-        // Decode once here; a lazily decoded JPEG was decoded again on the main thread every time a card redrew.
-        guard let file = UIImage(contentsOfFile: Library.coverURL(for: id).path) else { return nil }
-        let img = file.preparingForDisplay() ?? file
-        lock.lock()
-        memory[id] = img
-        lock.unlock()
-        return img
-    }
-
-    func generate(for book: Book, fileURL: URL, completion: @escaping () -> Void) {
-        queue.async {
-            let size = CGSize(width: 240, height: 340)
-            var image: UIImage?
-            switch book.format {
-            case .pdf:
-                if let src = PDFSource(url: fileURL) {
-                    let h = size.width * src.aspect
-                    let style = TextStyle(paper: PaperStyle.named("white"), font: .serif, fontSize: 14, lineSpacing: 1.6, margin: 1, vertical: false)
-                    if let cg = src.render(page: 0, size: CGSize(width: size.width, height: min(h, 480)), scale: 2, style: style) {
-                        image = UIImage(cgImage: cg)
-                    }
-                }
-            case .zip, .rar, .images:
-                let pages = book.format == .images ? ArchiveExtractor.listImages(in: fileURL)
-                    : ((try? ArchiveExtractor.imagePages(fileURL: fileURL, format: book.format, bookID: book.id)) ?? [])
-                if let first = pages.first {
-                    image = Self.pictureCover(first, width: size.width)
-                }
-            case .epub:
-                if let pkg = try? EPUBParser.open(fileURL: fileURL, bookID: book.id), let c = pkg.coverImage {
-                    image = Self.pictureCover(c, width: size.width)
-                }
-                if image == nil {
-                    image = Self.designedCover(title: book.title, author: book.author, hue: book.hue, size: size)
-                }
-            case .txt:
-                image = Self.designedCover(title: book.title, author: book.author, hue: book.hue, size: size)
-            }
-            if let image, let data = image.jpegData(compressionQuality: 0.85) {
-                try? data.write(to: Library.coverURL(for: book.id), options: .atomic)
-                self.lock.lock()
-                self.memory[book.id] = image
-                self.lock.unlock()
-            }
-            DispatchQueue.main.async(execute: completion)
-        }
-    }
-
-    private static func pictureCover(_ url: URL, width: CGFloat) -> UIImage? {
-        let src = ImageSource(urls: [url])
-        let style = TextStyle(paper: PaperStyle.named("white"), font: .serif, fontSize: 14, lineSpacing: 1.6, margin: 1, vertical: false)
-        guard let cg = src.render(page: 0, size: CGSize(width: width, height: width * src.aspect), scale: 2, style: style) else { return nil }
-        return UIImage(cgImage: cg)
-    }
-
-    /// A cloth-bound cover with a paper label, coloured from the book's hue.
-    static func designedCover(title: String, author: String, hue: Double, size: CGSize) -> UIImage {
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 2
-        format.opaque = true
-        return UIGraphicsImageRenderer(size: size, format: format).image { ctx in
-            let cg = ctx.cgContext
-            let base = UIColor(hue: hue, saturation: 0.42, brightness: 0.40, alpha: 1)
-            let dark = UIColor(hue: hue, saturation: 0.50, brightness: 0.26, alpha: 1)
-            let cs = CGColorSpaceCreateDeviceRGB()
-            if let g = CGGradient(colorsSpace: cs, colors: [base.cgColor, dark.cgColor] as CFArray, locations: [0, 1]) {
-                cg.drawLinearGradient(g, start: CGPoint(x: 0, y: 0), end: CGPoint(x: size.width, y: size.height), options: [])
-            }
-            // Cloth weave.
-            cg.setStrokeColor(UIColor(white: 0, alpha: 0.06).cgColor)
-            cg.setLineWidth(1)
-            var y: CGFloat = 0
-            while y < size.height { cg.move(to: CGPoint(x: 0, y: y)); cg.addLine(to: CGPoint(x: size.width, y: y)); y += 3 }
-            cg.strokePath()
-            // Spine band.
-            cg.setFillColor(UIColor(white: 0, alpha: 0.18).cgColor)
-            cg.fill(CGRect(x: 0, y: 0, width: 14, height: size.height))
-            cg.setFillColor(UIColor(white: 1, alpha: 0.10).cgColor)
-            cg.fill(CGRect(x: 14, y: 0, width: 2, height: size.height))
-            // Paper label.
-            let label = CGRect(x: 34, y: 54, width: size.width - 60, height: size.height * 0.46)
-            cg.setShadow(offset: CGSize(width: 0, height: 2), blur: 6, color: UIColor(white: 0, alpha: 0.35).cgColor)
-            cg.setFillColor(UIColor(red: 0.96, green: 0.93, blue: 0.86, alpha: 1).cgColor)
-            cg.fill(label)
-            cg.setShadow(offset: .zero, blur: 0, color: nil)
-            cg.setStrokeColor(UIColor(hue: hue, saturation: 0.35, brightness: 0.45, alpha: 0.6).cgColor)
-            cg.setLineWidth(1.5)
-            cg.stroke(label.insetBy(dx: 5, dy: 5))
-
-            let para = NSMutableParagraphStyle()
-            para.alignment = .center
-            para.lineBreakMode = .byWordWrapping
-            let titleFont = L10n.isJa ? (UIFont(name: "HiraMinProN-W6", size: 19) ?? UIFont.systemFont(ofSize: 19, weight: .semibold))
-                                      : FontChoice.serif.uiFont(size: 19, bold: true)
-            let titleAttrs: [NSAttributedString.Key: Any] = [.font: titleFont, .paragraphStyle: para,
-                                                             .foregroundColor: UIColor(red: 0.18, green: 0.13, blue: 0.09, alpha: 1)]
-            let titleRect = label.insetBy(dx: 12, dy: 14)
-            let ns = title as NSString
-            let bound = ns.boundingRect(with: CGSize(width: titleRect.width, height: 1000), options: [.usesLineFragmentOrigin], attributes: titleAttrs, context: nil)
-            let th = min(bound.height, titleRect.height - 24)
-            ns.draw(with: CGRect(x: titleRect.minX, y: titleRect.minY + (titleRect.height - 24 - th) / 2, width: titleRect.width, height: th),
-                    options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: titleAttrs, context: nil)
-            if !author.isEmpty {
-                let aFont = L10n.isJa ? (UIFont(name: "HiraMinProN-W3", size: 11) ?? UIFont.systemFont(ofSize: 11))
-                                      : FontChoice.serif.uiFont(size: 11)
-                let aAttrs: [NSAttributedString.Key: Any] = [.font: aFont, .paragraphStyle: para,
-                                                             .foregroundColor: UIColor(red: 0.40, green: 0.33, blue: 0.26, alpha: 1)]
-                (author as NSString).draw(with: CGRect(x: titleRect.minX, y: label.maxY - 30, width: titleRect.width, height: 16),
-                                          options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: aAttrs, context: nil)
-            }
-            // Gilt ornament near the bottom.
-            let gilt = UIColor(red: 0.85, green: 0.70, blue: 0.40, alpha: 0.85)
-            cg.setStrokeColor(gilt.cgColor)
-            cg.setLineWidth(1.2)
-            let oy = size.height * 0.80
-            cg.move(to: CGPoint(x: size.width * 0.30, y: oy)); cg.addLine(to: CGPoint(x: size.width * 0.70, y: oy))
-            cg.strokePath()
-            cg.setFillColor(gilt.cgColor)
-            let d: CGFloat = 5
-            let c = CGPoint(x: size.width * 0.5, y: oy)
-            cg.move(to: CGPoint(x: c.x, y: c.y - d)); cg.addLine(to: CGPoint(x: c.x + d, y: c.y))
-            cg.addLine(to: CGPoint(x: c.x, y: c.y + d)); cg.addLine(to: CGPoint(x: c.x - d, y: c.y)); cg.closePath()
-            cg.fillPath()
-        }
     }
 }

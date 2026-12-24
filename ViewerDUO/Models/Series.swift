@@ -6,6 +6,8 @@ struct SeriesName: Equatable {
     /// The title without its volume, as it is shown.
     let name: String
     let volume: Int
+    /// The volume as it was written: "12", "上".
+    let mark: String
 
     /// Two titles with the same key belong together, whatever their spaces and capitals look like.
     var key: String { Self.key(for: name) }
@@ -71,7 +73,7 @@ struct SeriesName: Equatable {
             guard original.length == plain.length else { return nil }
             let name = original.substring(with: m.range(at: 1)).trimmingCharacters(in: CharacterSet(charactersIn: " 　_-~,(（[［").union(.whitespaces))
             guard !key(for: name).isEmpty else { return nil }
-            return SeriesName(name: name, volume: volume)
+            return SeriesName(name: name, volume: volume, mark: mark)
         }
         return nil
     }

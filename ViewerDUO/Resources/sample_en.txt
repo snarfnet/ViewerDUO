@@ -1,55 +1,59 @@
 How to use Viewer DUO
 
-Chapter 1 Welcome
+Chapter 1 Turning pages
 
-Viewer DUO brings the feel of turning real paper to the screen. Each page is simulated as a physical sheet: it bends with your finger, casts a shadow on the page beneath, and settles at a natural speed when you let go.
-
-This book is a sample placed in your library the first time the app starts. Delete it whenever you like. Press and hold a book to rename or delete it.
+Viewer DUO brings the feel of turning real paper to the screen. Each page is worked out as a physical sheet: it bends with your finger, casts a shadow on the page beneath, and settles at a natural speed when you let go.
 
 Start by resting a finger on the right edge of the page and pulling slowly to the left. The paper lifts and the back shows through. Let go early and it falls back; pass the middle and it turns to the next page.
 
-Chapter 2 Turning pages
+In a hurry, tap an edge. Tap again and again to turn page after page. If you often read with one hand, the settings let either edge turn forward.
 
-There are three ways to turn.
+Tap the middle to show or hide the controls. As soon as you turn a page they step aside by themselves.
 
-The first is dragging. Pull from an edge and the corner of the sheet follows your finger. Pinching a corner gives a big diagonal curl; pulling from the middle of the edge folds the page straight over.
+Chapter 2 Writing in the book
 
-The second is tapping. Tap near an edge and the corner lifts and turns on its own. Tap the opposite edge to go back.
+Touch and hold a passage you like. The words are selected and a small box of tools opens.
 
-The third is the slider at the bottom, useful for long books. The table of contents and your bookmarks also jump straight to a page.
+Pick a colour to mark them. There are four markers and a pen line, and a new colour replaces the old one beneath it. Tap a mark to write a note or change its colour.
 
-Tap the centre of the screen to hide the control panels when you want to read without distraction. Tap again to bring them back.
+The tools also look words up, translate them, find them elsewhere in the book, or read aloud from there. Choose Card to turn a passage into a picture worth sending to a friend.
 
-Chapter 3 Spread and single page
+On a drawing or a comic, touch and hold to get a magnifying glass. Spread two fingers to enlarge the whole page.
 
-On a wide screen the book opens as a two-page spread: an iPad on its side, an iPhone in landscape, or an iPhone Duo unfolded. On iPhone Duo the hinge becomes the spine of the book.
+Chapter 3 Finding your way
 
-In a spread, folding the right page to the left reveals its back as the new left page, and a fresh right page appears beneath it, exactly like a printed book.
+Drag the knob at the bottom and the page under your finger appears above it. Move your finger up and the knob slows down, so you can pick a single page even in a thick book.
 
-The layout button in the bottom panel switches between automatic, single page and spread. For manga or vertical Japanese text, turn on right-to-left so pages run from right to left. This can be set per book.
+Pinch to see every page at once. Contents, bookmarks and marks are in the same place.
 
-Chapter 4 Paper and desk
+Do not worry about jumping far away. A small sign offers the way back to the page you were reading.
 
-Choose from six papers and six desks. White, cream, parchment, sepia, moss and night; walnut, marble, indigo linen, leather, obsidian and ivory. Mix them freely.
+Chapter 4 Listening
 
-For reading at night, try night paper on the obsidian desk with the warm filter raised a little. In a bright room, cream paper on marble is easy on the eyes.
+Tap the headphones to have the book read to you. The sentence being read lights up and the pages turn on their own. Turn the screen off and the voice reads on.
 
-Text books can be set in serif, sans, rounded, Mincho or Gothic, at any size, line spacing and margin. Vertical Japanese writing is supported. Change a setting and the book is re-set on the spot, keeping your place.
+There are sounds to read by as well: rain, waves, a log fire, autumn crickets and a night train. They can play beneath the voice. Before you fall asleep, set the sleep timer.
 
-Chapter 5 Formats
+Chapter 5 Making it yours
 
-Viewer DUO opens PDF, EPUB, TXT, ZIP/CBZ and RAR/CBR. Use Add books, or choose Viewer DUO from another app's share sheet.
+The letter button changes the paper, the size of the type, the typeface, line spacing and vertical writing while you look at the page. A text book is set again on the spot and keeps your place.
 
-PDFs keep their original layout, and their outline becomes the table of contents. EPUB and TXT are re-set in your chosen paper and typeface. Images inside ZIP and RAR archives become pages in file-name order.
+There are six papers and six desks. At night, try night paper on the obsidian desk with the warm filter raised a little.
 
-Full-text search works for PDF, EPUB and TXT. Use the magnifier in the top-right corner.
+Chapter 6 On iPhone Duo
 
-Chapter 6 Bookmarks and memory
+Unfold iPhone Duo and the hinge becomes the spine of the book. An iPad or an iPhone on its side shows two pages as well.
 
-The bookmark button in the top-right corner marks the page you are on; press it again to remove the mark. Bookmarks sit in the tab beside the table of contents, ready whenever you need them.
+Fold it halfway and stand it on a table: the book stays on the upper half and the controls move to the lower one. A light flick below turns the page, even over breakfast.
 
-Your position is remembered every time you close a book, and the library shows a Continue reading card at the top.
+Chapter 7 Shelf and journal
 
-Every book stays on this device. Nothing is uploaded anywhere.
+Add books takes PDF, EPUB, TXT, ZIP/CBZ, RAR/CBR and folders of images. You can also drag files from another app and drop them on the shelf. The volumes of a series find each other by their numbers and share one place.
 
-Enjoy your reading.
+Touch and hold a book to make it a favorite, mark it as finished, rename it or delete it.
+
+The ring at the top of the shelf is the time you have read today. Tap it for a calendar with the covers of the books you read each day, and for every passage you have marked.
+
+Books and journal stay on this device. Nothing is sent anywhere.
+
+Delete this book whenever you like. Enjoy your reading.

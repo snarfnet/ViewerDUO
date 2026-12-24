@@ -41,6 +41,8 @@ final class DuoSettings: ObservableObject {
     /// "curl" turns paper; "slide" shows two pages side by side and swipes both at once.
     @Published var turnStyle: String { didSet { d.set(turnStyle, forKey: "turnStyle") } }
     @Published var sortOrder: String { didSet { d.set(sortOrder, forKey: "sortOrder") } }
+    /// The volumes of a series share one place on the shelf.
+    @Published var groupSeries: Bool { didSet { d.set(groupSeries, forKey: "groupSeries") } }
     /// Read-aloud speed (AVSpeechUtterance rate, 0.5 = normal).
     @Published var speechRate: Double { didSet { d.set(speechRate, forKey: "speechRate") } }
     @Published var tapMode: TapMode { didSet { d.set(tapMode.rawValue, forKey: "tapMode") } }
@@ -80,6 +82,7 @@ final class DuoSettings: ObservableObject {
         pageStack = d.object(forKey: "pageStack") == nil ? true : d.bool(forKey: "pageStack")
         curlSoftness = d.object(forKey: "curlSoftness") == nil ? 0.5 : d.double(forKey: "curlSoftness")
         sortOrder = d.string(forKey: "sortOrder") ?? "recent"
+        groupSeries = d.object(forKey: "groupSeries") == nil ? true : d.bool(forKey: "groupSeries")
         turnStyle = d.string(forKey: "turnStyle") ?? "curl"
         speechRate = d.object(forKey: "speechRate") == nil ? 0.5 : d.double(forKey: "speechRate")
         tapMode = TapMode(rawValue: d.string(forKey: "tapMode") ?? "") ?? .sides
