@@ -3,7 +3,7 @@ import Foundation
 import CoreGraphics
 #endif
 
-/// How a scanned or PDF page is placed on the paper: the part inside `crop`, scaled to fit and centred.
+/// How a scanned or PDF page is placed on the paper: the part inside `crop`, scaled to fit and centred, or leaning to a side.
 struct PageFit {
     /// The page as shown (after rotation), in its own units.
     let content: CGSize
@@ -15,13 +15,14 @@ struct PageFit {
 
     static let whole = CGRect(x: 0, y: 0, width: 1, height: 1)
 
-    init(content: CGSize, crop: CGRect = PageFit.whole, paper: CGSize) {
+    /// `lean`: 0 puts the page at the left edge of the paper, 1 at the right one.
+    init(content: CGSize, crop: CGRect = PageFit.whole, paper: CGSize, lean: CGFloat = 0.5) {
         self.content = content
         self.crop = crop
         self.paper = paper
         let w = max(0.001, content.width * crop.width), h = max(0.001, content.height * crop.height)
         scale = min(paper.width / w, paper.height / h)
-        origin = CGPoint(x: (paper.width - w * scale) / 2, y: (paper.height - h * scale) / 2)
+        origin = CGPoint(x: (paper.width - w * scale) * lean, y: (paper.height - h * scale) / 2)
     }
 
     /// Where the whole, uncropped page would lie; the paper shows the part of it inside `visible`.

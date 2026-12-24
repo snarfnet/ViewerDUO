@@ -48,6 +48,8 @@ final class DuoSettings: ObservableObject {
     @Published var tapMode: TapMode { didSet { d.set(tapMode.rawValue, forKey: "tapMode") } }
     /// Paper used while the device is in dark mode; empty = always the chosen paper.
     @Published var nightPaper: Bool { didSet { d.set(nightPaper, forKey: "nightPaper") } }
+    /// Scans, comics and PDFs take on the colour of the paper instead of staying white.
+    @Published var tintsPictures: Bool { didSet { d.set(tintsPictures, forKey: "tintsPictures") } }
     /// Minutes of reading to aim for each day.
     @Published var dailyGoal: Int { didSet { d.set(dailyGoal, forKey: "dailyGoal") } }
     /// What the line under the page shows while the controls are hidden.
@@ -87,6 +89,7 @@ final class DuoSettings: ObservableObject {
         speechRate = d.object(forKey: "speechRate") == nil ? 0.5 : d.double(forKey: "speechRate")
         tapMode = TapMode(rawValue: d.string(forKey: "tapMode") ?? "") ?? .sides
         nightPaper = d.bool(forKey: "nightPaper")
+        tintsPictures = d.object(forKey: "tintsPictures") == nil ? true : d.bool(forKey: "tintsPictures")
         let goal = d.integer(forKey: "dailyGoal")
         dailyGoal = goal > 0 ? goal : 20
         footer = PageFooter(rawValue: d.string(forKey: "footer") ?? "") ?? .page
@@ -95,14 +98,15 @@ final class DuoSettings: ObservableObject {
         voiceID = d.string(forKey: "voiceID")
         lastInk = Highlight.Ink(rawValue: d.string(forKey: "lastInk") ?? "") ?? .lemon
         if ScreenshotMode.isActive {
-            deskID = "walnut"
-            paperID = "cream"
+            deskID = ScreenshotMode.desk ?? "walnut"
+            paperID = ScreenshotMode.paper ?? "cream"
             warmth = 0
             dim = 0
             nightPaper = false
             footer = .page
             turnStyle = ScreenshotMode.target == "slide" ? "slide" : "curl"
-            coverAlone = ScreenshotMode.target != "slide"
+            coverAlone = true
+            tintsPictures = true
         }
     }
 
@@ -113,7 +117,7 @@ final class DuoSettings: ObservableObject {
     /// Snapshot of everything that affects how a text page is rendered.
     var textStyle: TextStyle {
         TextStyle(paper: paper, font: font, fontSize: CGFloat(fontSize), lineSpacing: CGFloat(lineSpacing),
-                  margin: CGFloat(margin), vertical: verticalText)
+                  margin: CGFloat(margin), vertical: verticalText, tintsPictures: tintsPictures)
     }
 
     func tap() {
@@ -163,9 +167,14 @@ struct TextStyle: Equatable {
     var vertical: Bool
     var title: String = ""
     var trimMargins: Bool = false
+    /// Scans, comics and PDFs take on the colour of the paper.
+    var tintsPictures: Bool = true
+    /// The book is bound on the right; decides which half of a divided picture comes first.
+    var rightToLeft: Bool = false
 
     static func == (a: TextStyle, b: TextStyle) -> Bool {
         a.paper.id == b.paper.id && a.font == b.font && a.fontSize == b.fontSize && a.lineSpacing == b.lineSpacing
             && a.margin == b.margin && a.vertical == b.vertical && a.title == b.title && a.trimMargins == b.trimMargins
+            && a.tintsPictures == b.tintsPictures && a.rightToLeft == b.rightToLeft
     }
 }

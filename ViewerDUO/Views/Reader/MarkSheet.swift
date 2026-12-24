@@ -66,6 +66,7 @@ struct MarkSheet: View {
         .preferredColorScheme(desk.isDark ? .dark : .light)
         .presentationDetents([.height(380), .large])
         .presentationDragIndicator(.visible)
+        .deskPanel(desk)
         .onAppear {
             note = mark?.note ?? ""
             if writing { focused = true }

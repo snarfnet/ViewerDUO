@@ -1,5 +1,19 @@
 import SwiftUI
 
+/// Two open books that turn their pages together: an original and its translation, two editions, a score and its notes.
+final class PageLink: ObservableObject {
+    @Published var on = false
+    private let books = NSHashTable<CurlController>.weakObjects()
+
+    func join(_ book: CurlController) {
+        books.add(book)
+        book.onMoved = { [weak self, weak book] move in
+            guard let self, self.on else { return }
+            for other in self.books.allObjects where other !== book { other.follow(move) }
+        }
+    }
+}
+
 /// Each pane owns a separate reader and controller, so the books keep separate positions.
 struct ComparisonView: View {
     @EnvironmentObject private var library: Library
@@ -7,6 +21,7 @@ struct ComparisonView: View {
     let onClose: () -> Void
     @State private var first: Book?
     @State private var second: Book?
+    @StateObject private var link = PageLink()
 
     var body: some View {
         Group {
@@ -57,12 +72,13 @@ struct ComparisonView: View {
             if ScreenshotMode.target == "comparison", library.books.count >= 2 {
                 first = library.books[0]
                 second = library.books[1]
+                link.on = true
             }
         }
     }
 
     private func pane(_ book: Book) -> some View {
-        ReaderView(book: book, comparisonMode: true, onClose: onClose)
+        ReaderView(book: book, comparisonMode: true, link: link, onClose: onClose)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
     }

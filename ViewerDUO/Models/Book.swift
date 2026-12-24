@@ -195,6 +195,8 @@ struct Book: Identifiable, Codable, Equatable, Hashable {
     /// Nil follows the global layout setting, preserving older libraries.
     var layoutOverride: String? = nil
     var trimMargins: Bool? = nil
+    /// Pictures of two facing pages are shown as two pages. Nil until the book has been opened with such pictures in it.
+    var divideSpreads: Bool? = nil
     /// Marked passages. Nil in libraries written before 1.3.
     var highlights: [Highlight]? = nil
     /// Reading speed, measured only while turning forward page by page: time spent, and the share of the book it covered.
@@ -225,7 +227,7 @@ struct Book: Identifiable, Codable, Equatable, Hashable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, title, author, fileName, format, addedAt, lastOpened, lastPage, lastOffset, pageCount, bookmarks, rightToLeft, verticalText, turnStyle, hue, readingSeconds, favorite, layoutOverride, trimMargins
+        case id, title, author, fileName, format, addedAt, lastOpened, lastPage, lastOffset, pageCount, bookmarks, rightToLeft, verticalText, turnStyle, hue, readingSeconds, favorite, layoutOverride, trimMargins, divideSpreads
         case highlights, paceSeconds, paceProgress, finishedAt
     }
 
@@ -251,6 +253,7 @@ struct Book: Identifiable, Codable, Equatable, Hashable {
         self.favorite = try c.decodeIfPresent(Bool.self, forKey: .favorite)
         self.layoutOverride = try c.decodeIfPresent(String.self, forKey: .layoutOverride)
         self.trimMargins = try c.decodeIfPresent(Bool.self, forKey: .trimMargins)
+        self.divideSpreads = try c.decodeIfPresent(Bool.self, forKey: .divideSpreads)
         // One unreadable mark is dropped on its own instead of taking the book with it.
         self.highlights = try c.decodeIfPresent([Lossy<Highlight>].self, forKey: .highlights)?.compactMap(\.value)
         self.paceSeconds = try c.decodeIfPresent(Double.self, forKey: .paceSeconds)
@@ -267,6 +270,9 @@ struct Book: Identifiable, Codable, Equatable, Hashable {
         guard pageCount > 1 else { return 0 }
         return min(1, max(0, Double(lastPage) / Double(pageCount - 1)))
     }
+
+    /// How to divide spreads when opening: as chosen, or as the pictures suggest while no page number is in use yet.
+    var dividing: Bool? { divideSpreads ?? (lastPage == 0 && bookmarks.isEmpty ? nil : false) }
 
     enum Shelf { case unread, reading, finished }
 

@@ -81,8 +81,16 @@ final class CurlController: ObservableObject {
     /// A page is being turned by touching it, as opposed to a button or the clock.
     var onTouchTurn: (() -> Void)?
 
+    /// The reader turned a page here or went somewhere else, for a second book that is to come along.
+    var onMoved: ((Move) -> Void)?
+
+    enum Move {
+        case turn(Int)
+        case jump(pages: Int)
+    }
+
     /// A second tap during a turn is not lost; the next page follows at once.
-    private var queuedTurn: Int?
+    private var queuedTurn: (direction: Int, following: Bool)?
 
     private var turnsSinceJump = 0
     /// A jump asked for while the text was being laid out; carried out as soon as the pages are known.
@@ -130,6 +138,7 @@ final class CurlController: ObservableObject {
         let format = book.format
         let id = book.id
         let title = book.title
+        let dividing = book.dividing
         renderQueue.async { [weak self] in
             var src: PageSource?
             switch format {
@@ -137,11 +146,11 @@ final class CurlController: ObservableObject {
                 src = PDFSource(url: url)
             case .zip, .rar:
                 if let pages = try? ArchiveExtractor.imagePages(fileURL: url, format: format, bookID: id), !pages.isEmpty {
-                    src = ImageSource(urls: pages)
+                    src = ImageSource(urls: pages, dividing: dividing)
                 }
             case .images:
                 let pages = ArchiveExtractor.listImages(in: url)
-                if !pages.isEmpty { src = ImageSource(urls: pages) }
+                if !pages.isEmpty { src = ImageSource(urls: pages, dividing: dividing) }
             case .txt:
                 src = TextSource(plainTextURL: url, title: title)
             case .epub:
@@ -158,7 +167,7 @@ final class CurlController: ObservableObject {
                         for (i, label) in pkg.labeledSpine.sorted(by: { $0.key < $1.key }) {
                             if let p = pageOfSpine[i] { chapters.append(Chapter(title: label, page: p)) }
                         }
-                        src = ImageSource(urls: pics, chapters: chapters)
+                        src = ImageSource(urls: pics, chapters: chapters, dividing: dividing)
                     } else {
                         src = TextSource(epub: pkg, title: title)
                     }
@@ -184,6 +193,28 @@ final class CurlController: ObservableObject {
                 self.relayout(force: true)
             }
         }
+    }
+
+    // MARK: - Spreads in one picture
+
+    var canDivide: Bool { (source as? ImageSource)?.canDivide ?? false }
+    var isDivided: Bool { (source as? ImageSource)?.isDivided ?? false }
+
+    /// Shows pictures of two facing pages as two pages, or as one again, and tells where each page went.
+    func divide(_ on: Bool) -> ((Int) -> Int)? {
+        guard !isLoading, let old = source as? ImageSource, old.canDivide, old.isDivided != on else { return nil }
+        let (new, move) = old.divided(on)
+        let place = move(page)
+        returnPoint = nil
+        source = new
+        chapters = new.chapters
+        engine.cancelTurn()
+        engine.pageCount = new.pageCount
+        engine.page = place
+        page = place
+        pageCount = new.pageCount
+        relayout(force: true)
+        return move
     }
 
     /// Position to restore once a reflowable source has been paginated for the first time.
@@ -387,23 +418,35 @@ final class CurlController: ObservableObject {
         turnsSinceJump = 0
         if let offset, sourceIsReflowable { goTo(offset: offset) } else { goTo(page: target) }
         if !isLoading, abs(page - from) < 2 { returnPoint = nil }
+        if page != from { onMoved?(.jump(pages: page - from)) }
     }
 
     func returnFromJump() {
         guard let r = returnPoint else { return }
+        let from = page
         returnPoint = nil
         if sourceIsReflowable { goTo(offset: r.offset) } else { goTo(page: r.page) }
+        if page != from { onMoved?(.jump(pages: page - from)) }
+    }
+
+    /// Does what the book beside this one just did.
+    func follow(_ move: Move) {
+        switch move {
+        case .turn(let direction): _ = turn(direction: direction, following: true)
+        case .jump(let pages): goTo(page: page + pages)
+        }
     }
 
     func forgetReturnPoint() {
         if returnPoint != nil { returnPoint = nil }
     }
 
-    /// Animated turn in the reading direction (+1) or back (-1).
-    func turn(direction: Int) -> Bool {
+    /// Animated turn in the reading direction (+1) or back (-1). `following`: another book was turned, this one goes along
+    /// without passing the move on or complaining at its last page.
+    func turn(direction: Int, following: Bool = false) -> Bool {
         guard !isLoading else { return false }
         if engine.isAnimating || slideAnim != nil {
-            queuedTurn = direction
+            queuedTurn = (direction, following)
             return true
         }
         guard !engine.isTurning else { return false }
@@ -411,22 +454,28 @@ final class CurlController: ObservableObject {
         if slideMode {
             guard !slideDragging else { return false }
             guard direction > 0 ? engine.canGoForward : engine.canGoBackward else {
-                blocked(direction)
+                if !following { blocked(direction) }
                 return false
             }
             isTurning = true
-            onTurnBegan?()
+            began(direction, following: following)
             animateSlide(step: direction)
             return true
         }
         if engine.autoTurn(direction: direction) {
             isTurning = true
-            onTurnBegan?()
+            began(direction, following: following)
             startAnimating()
             return true
         }
-        blocked(direction)
+        if !following { blocked(direction) }
         return false
+    }
+
+    private func began(_ direction: Int, following: Bool) {
+        guard !following else { return }
+        onTurnBegan?()
+        onMoved?(.turn(direction))
     }
 
     private func blocked(_ direction: Int) {
@@ -435,10 +484,10 @@ final class CurlController: ObservableObject {
     }
 
     private func turnQueued() -> Bool {
-        guard let direction = queuedTurn else { return false }
+        guard let (direction, following) = queuedTurn else { return false }
         queuedTurn = nil
         guard direction > 0 ? engine.canGoForward : engine.canGoBackward else { return false }
-        return turn(direction: direction)
+        return turn(direction: direction, following: following)
     }
 
     func nextPageAvailable() -> Bool { engine.canGoForward }
@@ -500,11 +549,13 @@ final class CurlController: ObservableObject {
             if vx > 380 || (vx > -380 && slideOffset > span * 0.22) { step = -1 }
             if step > 0 && !engine.canGoForward { step = 0; blocked(1) }
             if step < 0 && !engine.canGoBackward { step = 0; blocked(-1) }
-            if step != 0 { onTurnBegan?() }
+            if step != 0 { began(step, following: false) }
             animateSlide(step: step)
             return
         }
         engine.endTurn(velocity: velocity)
+        // Only now is it certain that the page goes over and does not fall back.
+        if let t = engine.turn, t.anim?.completes == true { onMoved?(.turn(t.direction)) }
         startAnimating()
     }
 
@@ -650,6 +701,7 @@ final class CurlController: ObservableObject {
         onPageTurned = nil
         onPinchIn = nil
         onTouchTurn = nil
+        onMoved = nil
         dropPageState()
     }
 
@@ -807,9 +859,11 @@ final class CurlController: ObservableObject {
         let st = style
         let decor = decor, left = isLeftPage(page)
         renderQueue.async {
-            let img = source.render(page: page, size: size, scale: 3, style: st).map {
-                ThumbnailStore.decorated($0, page: page, source: source, decor: decor, size: size, style: st, ribbonLeft: left)
-            }
+            // Of a divided picture both halves are shown: that is what one wants to look at closely.
+            let img = source.undivided(page: page, size: size, scale: 2.5, style: st).map { UIImage(cgImage: $0) }
+                ?? source.render(page: page, size: size, scale: 3, style: st).map {
+                    ThumbnailStore.decorated($0, page: page, source: source, decor: decor, size: size, style: st, ribbonLeft: left)
+                }
             DispatchQueue.main.async { completion(img) }
         }
     }

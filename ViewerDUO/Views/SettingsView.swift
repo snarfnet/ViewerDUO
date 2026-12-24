@@ -88,6 +88,9 @@ struct SettingsView: View {
             Toggle(isOn: $settings.nightPaper) {
                 name("moon.stars", L10n.t("ダークモード中は夜間の紙にする", "Night paper while the device is in dark mode"))
             }
+            Toggle(isOn: $settings.tintsPictures) {
+                name("paintpalette", L10n.t("絵やPDFにも紙の色をのせる", "Tint pictures and PDFs with the paper"))
+            }
             slider("sun.max", L10n.warmth, $settings.warmth, 0...1)
             slider("moon", L10n.t("さらに暗く", "Extra dim"), $settings.dim, 0...1)
         }

@@ -13,6 +13,16 @@ extension View {
                 .shadow(color: .black.opacity(desk.isDark ? 0.35 : 0.16), radius: 12, y: 4)
         }
     }
+
+    /// Background of a sheet or popover with words on it: the colour of the desk shows through, the page behind it does not.
+    func deskPanel(_ desk: DeskStyle) -> some View {
+        presentationBackground {
+            ZStack {
+                Rectangle().fill(.thickMaterial)
+                desk.base.opacity(desk.isDark ? 0.58 : 0.32)
+            }
+        }
+    }
 }
 
 /// A round icon button for bars and panels.

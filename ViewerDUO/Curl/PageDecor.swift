@@ -73,7 +73,7 @@ final class PageDecor {
 
         var boxes: [Box] = []
         if !mine.isEmpty, let map = source.textMap(page: page, size: size, style: style) {
-            let onDark = source.isReflowable && style.paper.isDark
+            let onDark = source.isDark(page: page, style: style)
             for m in mine {
                 let rects = map.rects(for: m.range)
                 guard !rects.isEmpty else { continue }

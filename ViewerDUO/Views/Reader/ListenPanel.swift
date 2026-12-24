@@ -40,6 +40,7 @@ struct ListenPanel: View {
         .preferredColorScheme(desk.isDark ? .dark : .light)
         .presentationDetents([.fraction(0.66), .large])
         .presentationDragIndicator(.visible)
+        .deskPanel(desk)
         .onAppear(perform: findVoices)
     }
 

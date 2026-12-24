@@ -79,6 +79,7 @@ struct ReaderBottomBar: View {
     let remaining: String
     /// Two books side by side leave no room for more than contents.
     var tools = true
+    var link: PageLink?
     @Binding var dragged: Int?
     let onJump: (Int) -> Void
     let onContents: () -> Void
@@ -113,6 +114,7 @@ struct ReaderBottomBar: View {
                 .minimumScaleFactor(0.8)
                 .padding(.leading, 6)
                 Spacer(minLength: 4)
+                if let link { LinkButton(desk: desk, link: link) }
                 GlyphButton(desk: desk, systemName: "list.bullet", label: L10n.chapters, action: onContents)
                 if tools {
                     GlyphButton(desk: desk, systemName: "headphones", label: L10n.t("聴く・自動", "Listen and auto-turn"), active: listening) { onPanel(.listen) }
@@ -140,6 +142,16 @@ struct ReaderBottomBar: View {
         .buttonStyle(PressableStyle())
         .disabled(!possible)
         .accessibilityLabel(direction > 0 ? L10n.nextPage : L10n.previousPage)
+    }
+}
+
+/// Couples the two books of a comparison, so that turning one turns the other.
+private struct LinkButton: View {
+    let desk: DeskStyle
+    @ObservedObject var link: PageLink
+
+    var body: some View {
+        GlyphButton(desk: desk, systemName: "link", label: L10n.t("2冊をいっしょにめくる", "Turn both books together"), active: link.on) { link.on.toggle() }
     }
 }
 

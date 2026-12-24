@@ -5,6 +5,10 @@ struct LookPanel: View {
     @EnvironmentObject var settings: DuoSettings
     @EnvironmentObject var library: Library
     let book: Book
+    /// The book is made of pictures or a PDF; type and spacing do not apply.
+    let pictures: Bool
+    /// Whether pictures of two facing pages are divided; nil where there are none.
+    let divided: Binding<Bool>?
     let onAllSettings: () -> Void
 
     static let height: CGFloat = 396
@@ -20,7 +24,11 @@ struct LookPanel: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 papers(desk)
-                if book.format.isReflowable { letters(desk) }
+                if pictures {
+                    option("paintpalette", L10n.t("絵やPDFにも紙の色をのせる", "Tint pictures and PDFs with the paper"), $settings.tintsPictures)
+                } else {
+                    letters(desk)
+                }
                 pages(desk)
                 light(desk)
                 Button(action: onAllSettings) {
@@ -44,6 +52,7 @@ struct LookPanel: View {
         .preferredColorScheme(desk.isDark ? .dark : .light)
         .presentationDetents([.height(Self.height), .large])
         .presentationDragIndicator(.visible)
+        .deskPanel(desk)
         // The page behind stays bright and can still be turned while trying things out.
         .presentationBackgroundInteraction(.enabled(upThrough: .height(Self.height)))
         .presentationContentInteraction(.scrolls)
@@ -148,7 +157,7 @@ struct LookPanel: View {
 
     private func pages(_ desk: DeskStyle) -> some View {
         VStack(spacing: 12) {
-            if !book.format.isReflowable {
+            if pictures {
                 choice(L10n.t("開き方", "Binding"), [(false, L10n.t("左開き", "Left to right"), "arrow.right"), (true, L10n.t("右開き", "Right to left"), "arrow.left")],
                        selected: rtl) { v in library.setOverrides(live, rightToLeft: v, verticalText: live.verticalText) }
             }
@@ -158,14 +167,25 @@ struct LookPanel: View {
             choice(L10n.turnStyle, [(false, L10n.t("紙", "Paper"), "book.pages"), (true, L10n.t("スライド", "Slide"), "rectangle.split.2x1")], selected: slide) { v in
                 library.setTurnStyle(live, v ? "slide" : "curl")
             }
-            if !book.format.isReflowable {
-                Toggle(isOn: Binding(get: { live.trimMargins ?? false }, set: { library.setTrimMargins(live, $0) })) {
-                    Label(L10n.t("余白を自動で切り取る", "Trim empty margins"), systemImage: "crop").font(DuoFont.body(15))
+            if pictures {
+                if let divided {
+                    option("rectangle.split.2x1", L10n.t("見開きの絵を2ページに分ける", "Divide two-page pictures"), divided)
                 }
-                .padding(.horizontal, 14).padding(.vertical, 9)
-                .background(tile)
+                option("crop", L10n.t("余白を自動で切り取る", "Trim empty margins"),
+                       Binding(get: { live.trimMargins ?? false }, set: { library.setTrimMargins(live, $0) }))
             }
         }
+    }
+
+    private func option(_ symbol: String, _ title: String, _ value: Binding<Bool>) -> some View {
+        Toggle(isOn: value) {
+            HStack(spacing: 10) {
+                Image(systemName: symbol).font(.system(size: 14)).foregroundStyle(.secondary).frame(width: 20)
+                Text(title).font(DuoFont.body(14))
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 9)
+        .background(tile)
     }
 
     /// A row of equal buttons with a label in front.

@@ -153,6 +153,19 @@ final class Library: ObservableObject {
         save()
     }
 
+    /// Spreads became two pages each, or one again: every page kept for the book moves with them.
+    func setDivided(_ book: Book, _ on: Bool, moving page: (Int) -> Int = { $0 }) {
+        guard let index = books.firstIndex(where: { $0.id == book.id }) else { return }
+        books[index].divideSpreads = on
+        books[index].lastPage = page(books[index].lastPage)
+        for i in books[index].bookmarks.indices {
+            let moved = page(books[index].bookmarks[i].page)
+            books[index].bookmarks[i].page = moved
+            books[index].bookmarks[i].offset = moved
+        }
+        save()
+    }
+
     func sorted(by order: String) -> [Book] {
         switch order {
         case "title": return books.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
@@ -533,7 +546,8 @@ final class Library: ObservableObject {
     /// The book a screenshot opens.
     func demoBook(for target: String) -> Book? {
         switch target {
-        case "slide": return books.first { $0.format == .images }
+        case "slide", "spread", "pictures": return books.first { $0.format == .images }
+        case "pdf": return books.first { $0.format == .pdf }
         case "reader", "chapters", "pages", "look", "listen", "guide", "scrub": return books.first { $0.title == Sample.guide.title }
         default: return books.first { $0.title == Sample.story.title }
         }
@@ -598,40 +612,25 @@ final class Library: ObservableObject {
             guard which < ids.count, let id = ids[which] else { continue }
             log.add(seconds: minutes * 60, pages: Int(minutes * 0.8), book: id, on: Date().addingTimeInterval(-Double(back) * day))
         }
-        if ScreenshotMode.target == "slide", let b = Self.demoImageBook() {
+        if ScreenshotMode.target == "pdf" {
+            let b = Book(id: UUID(), title: L10n.t("紙と光", "Paper and Light"), author: "", fileName: "demo.pdf", format: .pdf, addedAt: Date())
+            DemoPictures.report(to: fileURL(for: b))
+            books.insert(b, at: 0)
+        }
+        if ["slide", "spread", "pictures"].contains(ScreenshotMode.target), var b = Self.demoPictureBook() {
+            // Open at the two pages before the wide picture, or at the picture itself.
+            b.divideSpreads = true
+            b.lastPage = ScreenshotMode.target == "slide" ? 1 : 3
             books.insert(b, at: 0)
             CoverStore.shared.generate(for: b, fileURL: fileURL(for: b)) { [weak self] in self?.coverVersion += 1 }
         }
         save()
     }
 
-    /// Numbered picture pages for the slide-mode screenshot.
-    private static func demoImageBook() -> Book? {
-        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("demo-images", isDirectory: true)
-        try? FileManager.default.removeItem(at: tmp)
-        try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
-        var files: [URL] = []
-        let size = CGSize(width: 700, height: 1000)
-        for i in 1...10 {
-            let hue = CGFloat(i) / 10.0
-            let img = UIGraphicsImageRenderer(size: size).image { ctx in
-                let cg = ctx.cgContext
-                let top = UIColor(hue: hue, saturation: 0.45, brightness: 0.95, alpha: 1)
-                let bottom = UIColor(hue: hue + 0.08, saturation: 0.65, brightness: 0.55, alpha: 1)
-                if let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [top.cgColor, bottom.cgColor] as CFArray, locations: [0, 1]) {
-                    cg.drawLinearGradient(g, start: .zero, end: CGPoint(x: 0, y: size.height), options: [])
-                }
-                UIColor(white: 1, alpha: 0.85).setFill()
-                cg.fillEllipse(in: CGRect(x: 150, y: 260, width: 400, height: 400))
-                let para = NSMutableParagraphStyle()
-                para.alignment = .center
-                let attrs: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 220, weight: .heavy),
-                                                            .foregroundColor: bottom, .paragraphStyle: para]
-                ("\(i)" as NSString).draw(in: CGRect(x: 0, y: 330, width: size.width, height: 280), withAttributes: attrs)
-            }
-            let u = tmp.appendingPathComponent(String(format: "page_%02d.jpg", i))
-            if let d = img.jpegData(compressionQuality: 0.9) { try? d.write(to: u); files.append(u) }
-        }
-        return makeImageBook(from: files, title: L10n.t("連番画像サンプル", "Numbered images"), coordinated: true)
+    private static func demoPictureBook() -> Book? {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("demo-pictures", isDirectory: true)
+        try? FileManager.default.removeItem(at: folder)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return makeImageBook(from: DemoPictures.write(to: folder), title: L10n.t("月をひろった夜", "The Night We Found the Moon"), coordinated: true)
     }
 }

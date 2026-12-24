@@ -51,3 +51,29 @@ func testMargins() {
     let tiny = MarginFinder.common([CGRect(x: 0.45, y: 0.45, width: 0.1, height: 0.1)])
     check(tiny.width >= 0.67 && tiny.height >= 0.67, "never cuts more than the limit, got \(tiny)")
 }
+
+func testSheets() {
+    let page = CGSize(width: 1400, height: 2000), spread = CGSize(width: 2800, height: 2000), photo = CGSize(width: 3000, height: 2000)
+    let comic = [page, page, page, spread, page]
+    let auto = Sheets(sizes: comic, dividing: nil)
+    check(auto.isDivided && auto.canDivide, "a comic with a spread is divided by itself")
+    check(auto.all.map(\.picture) == [0, 1, 2, 3, 3, 4] && auto.all.map(\.half) == [nil, nil, nil, 0, 1, nil], "halves in order: \(auto.all)")
+    check(auto.page(ofPicture: 4) == 5 && auto.page(ofPicture: 3) == 3 && auto.picture(at: 4) == 3 && auto.picture(at: 99) == 4, "pages and pictures")
+    check(abs(auto.aspect - 2000.0 / 1400) < 0.001, "shape of a page, got \(auto.aspect)")
+
+    let whole = Sheets(sizes: comic, dividing: false)
+    check(!whole.isDivided && whole.canDivide && whole.count == 5, "left whole on request")
+    for p in 0..<whole.count {
+        let there = auto.page(ofPicture: whole.picture(at: p)), back = whole.page(ofPicture: auto.picture(at: there))
+        check(back == p, "page \(p) comes back as \(back)")
+    }
+
+    let album = Array(repeating: photo, count: 8)
+    check(!Sheets(sizes: album, dividing: nil).isDivided, "landscape photographs stay whole")
+    check(Sheets(sizes: album, dividing: true).count == 16, "unless the reader asks for it")
+    check(!Sheets(sizes: [page, page, page, CGSize(width: 9000, height: 2000)], dividing: true).canDivide, "a long panorama is not two pages")
+    let jacket = Sheets(sizes: [spread, page, page, page], dividing: false).aspect
+    check(abs(jacket - 2000.0 / 1400) < 0.001, "a wide jacket in front does not make the whole book wide, got \(jacket)")
+    check(!Sheets(sizes: [page, page], dividing: true).canDivide, "nothing to divide")
+    check(Sheets(sizes: [], dividing: true).count == 0 && Sheets(sizes: [.zero, page], dividing: nil).count == 2, "empty and unreadable pictures")
+}

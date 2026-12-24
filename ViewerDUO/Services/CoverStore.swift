@@ -69,7 +69,7 @@ final class CoverStore {
 
     private static func firstPage(of source: PageSource) -> UIImage? {
         let width: CGFloat = 240
-        let style = TextStyle(paper: PaperStyle.named("white"), font: .serif, fontSize: 14, lineSpacing: 1.6, margin: 1, vertical: false)
+        let style = TextStyle(paper: PaperStyle.named("white"), font: .serif, fontSize: 14, lineSpacing: 1.6, margin: 1, vertical: false, tintsPictures: false)
         return source.render(page: 0, size: CGSize(width: width, height: min(width * source.aspect, 480)), scale: 2, style: style).map { UIImage(cgImage: $0) }
     }
 }

@@ -40,6 +40,8 @@ struct ReaderView: View {
 
     let book: Book
     var comparisonMode = false
+    /// Shared with the book beside this one.
+    var link: PageLink?
     /// A marked passage to turn to once the book is open; the way back leads to where the reading stopped.
     var visiting: Highlight?
     /// Goes on with the next volume of a series.
@@ -155,7 +157,7 @@ struct ReaderView: View {
             pills(desk)
             if chrome {
                 ReaderBottomBar(desk: desk, paper: settings.paper.color, controller: controller, rtl: rtl, haptics: settings.haptics,
-                                listening: listening, remaining: remaining, tools: !comparisonMode, dragged: $dragged,
+                                listening: listening, remaining: remaining, tools: !comparisonMode, link: link, dragged: $dragged,
                                 onJump: { controller.jump(page: $0) }, onContents: { open(.contents(.chapters)) }, onPanel: { open($0) },
                                 hanging: hanging, panel: panelContent)
                     .frame(maxWidth: 660)
@@ -375,11 +377,19 @@ struct ReaderView: View {
         AnyView(content(of: panel).frame(idealWidth: 410, idealHeight: 560).environmentObject(settings).environmentObject(library))
     }
 
+    private var divided: Binding<Bool>? {
+        guard controller.canDivide else { return nil }
+        return Binding(get: { controller.isDivided }, set: { on in
+            settings.tap()
+            if let move = controller.divide(on) { library.setDivided(live, on, moving: move) }
+        })
+    }
+
     @ViewBuilder
     private func content(of sheet: ReaderSheet) -> some View {
         switch sheet {
         case .look:
-            LookPanel(book: live) { open(.settings) }
+            LookPanel(book: live, pictures: controller.source == nil ? !live.format.isReflowable : !controller.sourceIsReflowable, divided: divided) { open(.settings) }
         case .listen:
             ListenPanel(reader: autoReader, ambient: ambient, sleep: sleep, controller: controller,
                         onSpeak: { startReadAloud() }, onTimer: startAutoTurn, onSleepAtChapterEnd: {
@@ -554,6 +564,8 @@ struct ReaderView: View {
     private func arrive() {
         guard !arrived, controller.source != nil else { return }
         arrived = true
+        // From now on the page numbers kept for this book count the pages as they are divided today.
+        if live.divideSpreads == nil, controller.canDivide { library.setDivided(live, controller.isDivided) }
         guard let m = visiting else { return }
         let place = controller.sourceIsReflowable ? m.offset : nil
         controller.jump(page: m.page, offset: place)
@@ -600,6 +612,7 @@ struct ReaderView: View {
         controller.onPinchIn = { if !comparisonMode { open(.contents(.pages)) } }
         controller.onPageTurned = { from, to in turned(from: from, to: to) }
         controller.onCommand = run
+        link?.join(controller)
         autoReader.onNothingToRead = { say(L10n.nothingToRead) }
         sleep.onFire = fallAsleep
     }
@@ -649,6 +662,7 @@ struct ReaderView: View {
         style.vertical = vertical
         style.title = live.title
         style.trimMargins = live.trimMargins ?? false
+        style.rightToLeft = rtl
         return Look(layout: layout, rtl: rtl, style: style, coverAlone: settings.coverAlone, stack: settings.pageStack,
                     softness: settings.curlSoftness, slide: slide, taps: settings.tapMode)
     }
@@ -749,8 +763,8 @@ struct ReaderView: View {
             switch target {
             case "slide": controller.freezeDemoSlide()
             case "reader": controller.freezeDemoCurl()
-            case "quiet": chrome = false
-            case "look": sheet = .look
+            case "quiet", "spread", "pdf": chrome = false
+            case "look", "pictures": sheet = .look
             case "listen": sheet = .listen
             case "chapters": sheet = .contents(.chapters)
             case "pages": sheet = .contents(.pages)

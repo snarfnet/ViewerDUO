@@ -32,6 +32,10 @@ protocol PageSource: AnyObject {
     func measureMargins()
     /// Height divided by width of the part of a page that is shown with this style.
     func aspect(for style: TextStyle) -> CGFloat
+    /// Light letters on dark paper: markers have to glow there instead of soaking in.
+    func isDark(page: Int, style: TextStyle) -> Bool
+    /// The undivided picture this page is one half of, `size` being one page of it; nil for all other pages.
+    func undivided(page: Int, size: CGSize, scale: CGFloat, style: TextStyle) -> CGImage?
 }
 
 extension PageSource {
@@ -45,25 +49,95 @@ extension PageSource {
     func textMap(page: Int, size: CGSize, style: TextStyle) -> PageTextMap? { nil }
     func measureMargins() {}
     func aspect(for style: TextStyle) -> CGFloat { aspect }
+    func isDark(page: Int, style: TextStyle) -> Bool { isReflowable && style.paper.isDark }
+    func undivided(page: Int, size: CGSize, scale: CGFloat, style: TextStyle) -> CGImage? { nil }
+}
+
+/// What the chosen paper does to pages that bring a colour of their own: scans, comics and PDFs.
+enum PageTone {
+    case asIs
+    /// White takes the colour of the paper and everything else darkens with it, as if printed on it.
+    case paper(UIColor)
+    /// Light print on dark paper. Colours keep their hue.
+    case negative(paper: UIColor, ink: UIColor)
+
+    init(style: TextStyle, words: Bool) {
+        if !style.tintsPictures {
+            self = .asIs
+        } else if !style.paper.isDark {
+            self = .paper(style.paper.background)
+        } else if words {
+            self = .negative(paper: style.paper.background, ink: style.paper.text)
+        } else {
+            // A drawing turned into its negative is no longer the same drawing; at night it is only dimmed.
+            self = .paper(style.paper.text)
+        }
+    }
+}
+
+private extension UIColor {
+    /// What is left of each channel once the other colour has been taken away.
+    func less(_ other: UIColor) -> UIColor {
+        var a: (CGFloat, CGFloat, CGFloat) = (0, 0, 0), b: (CGFloat, CGFloat, CGFloat) = (0, 0, 0)
+        getRed(&a.0, green: &a.1, blue: &a.2, alpha: nil)
+        other.getRed(&b.0, green: &b.1, blue: &b.2, alpha: nil)
+        return UIColor(red: max(0, a.0 - b.0), green: max(0, a.1 - b.1), blue: max(0, a.2 - b.2), alpha: 1)
+    }
 }
 
 enum PageRasterizer {
     /// Draws `image` fitted inside a page of `size` on top of the paper colour, showing only its `crop` part.
-    static func fitted(image: CGImage?, size: CGSize, scale: CGFloat, paper: UIColor, crop: CGRect = PageFit.whole) -> CGImage? {
+    /// `lean` 0 keeps the picture at the left edge of the paper, 1 at the right one.
+    static func fitted(image: CGImage?, size: CGSize, scale: CGFloat, paper: UIColor, crop: CGRect = PageFit.whole, lean: CGFloat = 0.5,
+                       tone: PageTone = .asIs) -> CGImage? {
         let format = UIGraphicsImageRendererFormat()
         format.scale = scale
         format.opaque = true
         let renderer = UIGraphicsImageRenderer(size: size, format: format)
         let out = renderer.image { ctx in
+            let cg = ctx.cgContext, page = CGRect(origin: .zero, size: size)
             paper.setFill()
-            ctx.fill(CGRect(origin: .zero, size: size))
-            guard let image, image.width > 0, image.height > 0 else { return }
-            let fit = PageFit(content: CGSize(width: image.width, height: image.height), crop: crop, paper: size)
-            ctx.cgContext.interpolationQuality = .high
-            if crop != PageFit.whole { ctx.cgContext.clip(to: fit.visible) }
-            UIImage(cgImage: image).draw(in: fit.full)
+            ctx.fill(page)
+            cg.interpolationQuality = .high
+            func draw(_ mode: CGBlendMode) {
+                guard let image, image.width > 0, image.height > 0 else { return }
+                let fit = PageFit(content: CGSize(width: image.width, height: image.height), crop: crop, paper: size, lean: lean)
+                cg.saveGState()
+                if crop != PageFit.whole { cg.clip(to: fit.visible) }
+                UIImage(cgImage: image).draw(in: fit.full, blendMode: mode, alpha: 1)
+                cg.restoreGState()
+            }
+            // The tone goes over the whole sheet, so no seam shows where a page ends and bare paper begins.
+            func wash(_ color: UIColor, _ mode: CGBlendMode) {
+                cg.setBlendMode(mode)
+                cg.setFillColor(color.cgColor)
+                cg.fill(page)
+            }
+            draw(.normal)
+            switch tone {
+            case .asIs:
+                break
+            case .paper(let color):
+                wash(color, .multiply)
+            case .negative(let dark, let ink):
+                wash(.white, .difference)
+                // That turned every colour into its opposite. Drawn once more for the hue alone, red is red again.
+                draw(.hue)
+                // Black, which was white, becomes the paper; white, which was black, becomes the ink.
+                wash(ink.less(dark), .multiply)
+                wash(dark, .plusLighter)
+            }
         }
         return out.cgImage
+    }
+
+    /// The colour around a page that does not fill the paper, before the tone is laid over everything.
+    static func surround(_ tone: PageTone, style: TextStyle, dark: CGFloat) -> UIColor {
+        switch tone {
+        case .negative: return .white
+        case .paper where !style.paper.isDark: return .white
+        case .paper, .asIs: return style.paper.isDark ? UIColor(white: dark, alpha: 1) : style.paper.background
+        }
     }
 
     /// The picture in shades of grey, small enough to look at every pixel.
@@ -143,9 +217,17 @@ final class PDFSource: PageSource {
         // A cut page is shown larger, so it has to be drawn larger too.
         let k = 1 / max(0.5, min(crop.width, crop.height))
         let thumb = p.thumbnail(of: CGSize(width: px.width * k, height: px.height * k), for: .cropBox)
-        // PDF pages are white by design; only the letterbox picks up the paper colour.
-        let paper = style.paper.isDark ? UIColor(white: 0.16, alpha: 1) : style.paper.background
-        return PageRasterizer.fitted(image: thumb.cgImage, size: size, scale: scale, paper: paper, crop: crop)
+        let tone = PageTone(style: style, words: hasWords(p))
+        return PageRasterizer.fitted(image: thumb.cgImage, size: size, scale: scale, paper: PageRasterizer.surround(tone, style: style, dark: 0.16),
+                                     crop: crop, tone: tone)
+    }
+
+    /// A page of text, as opposed to a scan or a comic, which has at most a page number to select.
+    private func hasWords(_ page: PDFPage) -> Bool { page.numberOfCharacters > 24 }
+
+    func isDark(page: Int, style: TextStyle) -> Bool {
+        guard style.paper.isDark, style.tintsPictures, let p = doc.page(at: page) else { return false }
+        return hasWords(p)
     }
 
     // MARK: Margins
@@ -257,32 +339,67 @@ final class PDFSource: PageSource {
 
 final class ImageSource: PageSource {
     private let urls: [URL]
-    let pageCount: Int
+    private let sizes: [CGSize]
+    private let sheets: Sheets
+    /// Chapters as given, by picture.
+    private let sections: [Chapter]
     let chapters: [Chapter]
-    let aspect: CGFloat
+    var pageCount: Int { sheets.count }
+    var aspect: CGFloat { sheets.aspect }
     var isReflowable: Bool { false }
 
-    init(urls: [URL], chapters: [Chapter] = []) {
+    /// `dividing`: whether pictures of two facing pages become two pages; nil lets the pictures decide.
+    convenience init(urls: [URL], chapters: [Chapter] = [], dividing: Bool? = false) {
+        self.init(urls: urls, sizes: urls.map(ImageLoader.size), sections: chapters, dividing: dividing)
+    }
+
+    private init(urls: [URL], sizes: [CGSize], sections: [Chapter], dividing: Bool?) {
         self.urls = urls
-        self.chapters = chapters
-        pageCount = urls.count
-        var a: CGFloat = 1.42
-        if let first = urls.first, let src = CGImageSourceCreateWithURL(first as CFURL, nil),
-           let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
-           let w = props[kCGImagePropertyPixelWidth] as? CGFloat, let h = props[kCGImagePropertyPixelHeight] as? CGFloat,
-           w > 0, h > 0 {
-            a = h / w
-        }
-        aspect = min(max(a, 0.6), 2.2)
+        self.sizes = sizes
+        self.sections = sections
+        let sheets = Sheets(sizes: sizes, dividing: dividing)
+        self.sheets = sheets
+        chapters = sheets.isDivided ? sections.map { Chapter(title: $0.title, page: sheets.page(ofPicture: $0.page), depth: $0.depth) } : sections
+    }
+
+    var canDivide: Bool { sheets.canDivide }
+    var isDivided: Bool { sheets.isDivided }
+
+    /// The same book divided the other way, and where each of its pages is found there.
+    func divided(_ on: Bool) -> (source: ImageSource, move: (Int) -> Int) {
+        let other = ImageSource(urls: urls, sizes: sizes, sections: sections, dividing: on)
+        let before = sheets, after = other.sheets
+        return (other, { after.page(ofPicture: before.picture(at: $0)) })
     }
 
     func render(page: Int, size: CGSize, scale: CGFloat, style: TextStyle) -> CGImage? {
         guard page >= 0, page < pageCount else { return nil }
+        let sheet = sheets.all[page], url = urls[sheet.picture]
+        let tone = PageTone(style: style, words: false), paper = PageRasterizer.surround(tone, style: style, dark: 0.12)
+        if let half = sheet.half {
+            let s = sizes[sheet.picture]
+            // Large enough for one half to fill the page.
+            let fit = min(size.width / max(1, s.width / 2), size.height / max(1, s.height)) * scale
+            guard let whole = ImageLoader.downsampled(url, maxPixel: max(s.width, s.height) * fit)?.cgImage else {
+                return PageRasterizer.fitted(image: nil, size: size, scale: scale, paper: paper, tone: tone)
+            }
+            // A book bound on the right starts with the right half. Both halves lean against the spine and meet there.
+            let right = (half == 0) == style.rightToLeft
+            let middle = whole.width / 2
+            let part = right ? CGRect(x: middle, y: 0, width: whole.width - middle, height: whole.height) : CGRect(x: 0, y: 0, width: middle, height: whole.height)
+            return PageRasterizer.fitted(image: whole.cropping(to: part), size: size, scale: scale, paper: paper, lean: right ? 0 : 1, tone: tone)
+        }
         let crop = style.trimMargins ? self.crop : PageFit.whole
         let maxPx = max(size.width, size.height) * scale / max(0.5, min(crop.width, crop.height))
-        let img = ImageLoader.downsampled(urls[page], maxPixel: maxPx)
-        let paper = style.paper.isDark ? UIColor(white: 0.12, alpha: 1) : style.paper.background
-        return PageRasterizer.fitted(image: img?.cgImage, size: size, scale: scale, paper: paper, crop: crop)
+        return PageRasterizer.fitted(image: ImageLoader.downsampled(url, maxPixel: maxPx)?.cgImage, size: size, scale: scale, paper: paper, crop: crop, tone: tone)
+    }
+
+    func undivided(page: Int, size: CGSize, scale: CGFloat, style: TextStyle) -> CGImage? {
+        guard page >= 0, page < pageCount, sheets.all[page].half != nil else { return nil }
+        let spread = CGSize(width: size.width * 2, height: size.height)
+        let tone = PageTone(style: style, words: false)
+        let image = ImageLoader.downsampled(urls[sheets.all[page].picture], maxPixel: max(spread.width, spread.height) * scale)
+        return PageRasterizer.fitted(image: image?.cgImage, size: spread, scale: scale, paper: PageRasterizer.surround(tone, style: style, dark: 0.12), tone: tone)
     }
 
     private let cropLock = NSLock()
@@ -298,9 +415,11 @@ final class ImageSource: PageSource {
         cropLock.unlock()
         guard !done else { return }
         var boxes: [CGRect] = []
-        for i in PageRasterizer.samplePages(of: pageCount) {
+        // Pictures of two pages have no margin like the others.
+        let single = sheets.all.filter { $0.half == nil }.map(\.picture)
+        for i in PageRasterizer.samplePages(of: single.count) {
             autoreleasepool {
-                guard let image = ImageLoader.downsampled(urls[i], maxPixel: 320)?.cgImage, let g = PageRasterizer.gray(image),
+                guard let image = ImageLoader.downsampled(urls[single[i]], maxPixel: 320)?.cgImage, let g = PageRasterizer.gray(image),
                       let box = MarginFinder.content(gray: g.pixels, width: g.width, height: g.height) else { return }
                 boxes.append(box)
             }
