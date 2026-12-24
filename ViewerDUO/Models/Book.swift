@@ -43,6 +43,51 @@ struct Bookmark: Codable, Identifiable, Hashable {
     var note: String? = nil
 }
 
+/// A passage marked with the highlighter, kept with the words it covers.
+struct Highlight: Codable, Identifiable, Hashable {
+    /// Marker colours. `line` is a pen line under the words instead of a wash of colour.
+    enum Ink: String, Codable, CaseIterable {
+        case lemon, leaf, sky, rose, line
+    }
+
+    var id: UUID
+    /// Page at the time of marking. For a PDF this is the page itself; text books find the page from `offset`.
+    var page: Int
+    /// First character: counted from the start of the book for text books, from the start of the page for a PDF.
+    var offset: Int
+    var length: Int
+    var text: String
+    var ink: Ink
+    var note: String?
+    var createdAt: Date
+
+    init(id: UUID = UUID(), page: Int, offset: Int, length: Int, text: String, ink: Ink, note: String? = nil, createdAt: Date = Date()) {
+        self.id = id
+        self.page = page
+        self.offset = offset
+        self.length = length
+        self.text = text
+        self.ink = ink
+        self.note = note
+        self.createdAt = createdAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        page = try c.decodeIfPresent(Int.self, forKey: .page) ?? 0
+        offset = try c.decode(Int.self, forKey: .offset)
+        length = try c.decode(Int.self, forKey: .length)
+        text = try c.decodeIfPresent(String.self, forKey: .text) ?? ""
+        // A colour added by a later version must not make the whole book unreadable to this one.
+        ink = (try? c.decode(Ink.self, forKey: .ink)) ?? .lemon
+        note = try c.decodeIfPresent(String.self, forKey: .note)
+        createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date(timeIntervalSince1970: 0)
+    }
+
+    var range: NSRange { NSRange(location: offset, length: length) }
+}
+
 struct Book: Identifiable, Codable, Equatable, Hashable {
     var id: UUID
     var title: String
@@ -68,6 +113,13 @@ struct Book: Identifiable, Codable, Equatable, Hashable {
     /// Nil follows the global layout setting, preserving older libraries.
     var layoutOverride: String? = nil
     var trimMargins: Bool? = nil
+    /// Marked passages. Nil in libraries written before 1.3.
+    var highlights: [Highlight]? = nil
+    /// Reading speed, measured only while turning forward page by page: time spent, and the share of the book it covered.
+    var paceSeconds: Double? = nil
+    var paceProgress: Double? = nil
+    /// When the last page was first reached.
+    var finishedAt: Date? = nil
 
     init(id: UUID, title: String, author: String = "", fileName: String, format: BookFormat, addedAt: Date,
          lastOpened: Date? = nil, lastPage: Int = 0, lastOffset: Int = 0, pageCount: Int = 0,
@@ -92,6 +144,7 @@ struct Book: Identifiable, Codable, Equatable, Hashable {
 
     enum CodingKeys: String, CodingKey {
         case id, title, author, fileName, format, addedAt, lastOpened, lastPage, lastOffset, pageCount, bookmarks, rightToLeft, verticalText, turnStyle, hue, readingSeconds, favorite, layoutOverride, trimMargins
+        case highlights, paceSeconds, paceProgress, finishedAt
     }
 
     init(from decoder: Decoder) throws {
@@ -116,11 +169,43 @@ struct Book: Identifiable, Codable, Equatable, Hashable {
         self.favorite = try c.decodeIfPresent(Bool.self, forKey: .favorite)
         self.layoutOverride = try c.decodeIfPresent(String.self, forKey: .layoutOverride)
         self.trimMargins = try c.decodeIfPresent(Bool.self, forKey: .trimMargins)
+        // One unreadable mark is dropped on its own instead of taking the book with it.
+        self.highlights = try c.decodeIfPresent([Lossy<Highlight>].self, forKey: .highlights)?.compactMap(\.value)
+        self.paceSeconds = try c.decodeIfPresent(Double.self, forKey: .paceSeconds)
+        self.paceProgress = try c.decodeIfPresent(Double.self, forKey: .paceProgress)
+        self.finishedAt = try c.decodeIfPresent(Date.self, forKey: .finishedAt)
+    }
+
+    private struct Lossy<Value: Decodable>: Decodable {
+        let value: Value?
+        init(from decoder: Decoder) throws { value = try? Value(from: decoder) }
     }
 
     var progress: Double {
         guard pageCount > 1 else { return 0 }
         return min(1, max(0, Double(lastPage) / Double(pageCount - 1)))
+    }
+
+    enum Shelf { case unread, reading, finished }
+
+    var shelf: Shelf {
+        if finishedAt != nil || (pageCount > 1 && progress >= 0.995) { return .finished }
+        return lastOpened == nil ? .unread : .reading
+    }
+
+    /// Seconds needed for `share` of the book (0...1) at this reader's own speed; nil until there is enough to go by.
+    func estimatedSeconds(for share: Double) -> Double? {
+        guard let s = paceSeconds, let p = paceProgress, s >= 60, p > 0.0005, share > 0 else { return nil }
+        return share * s / p
+    }
+
+    /// Adds one page turned while reading on. Flicking through and pages left open are not reading speed.
+    mutating func recordPace(seconds: Double, share: Double) {
+        guard seconds >= 3, seconds <= 300, share > 0, share < 0.2 else { return }
+        // Older reading counts for less, so the estimate follows a change of pace within a sitting or two.
+        let keep = (paceSeconds ?? 0) > 1800 ? 0.94 : 1.0
+        paceSeconds = (paceSeconds ?? 0) * keep + seconds
+        paceProgress = (paceProgress ?? 0) * keep + share
     }
 }
 
@@ -141,4 +226,6 @@ struct SearchHit: Identifiable {
     let id = UUID()
     let page: Int
     let snippet: String
+    /// The match itself, in the same counting as `Highlight.offset`; lets the page light up the words that were found.
+    var range: NSRange? = nil
 }

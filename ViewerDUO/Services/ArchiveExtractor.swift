@@ -6,23 +6,6 @@ enum ArchiveError: Error {
     case cannotOpen
 }
 
-/// The cover queue and the reader can ask for the same book at once (for example after iOS purged the
-/// cache). Without this they both deleted and refilled the same folder and one of them saw half a book.
-enum ExtractionLock {
-    private static let guardLock = NSLock()
-    private static var locks: [UUID: NSLock] = [:]
-
-    static func run(_ id: UUID, _ body: () throws -> Void) rethrows {
-        guardLock.lock()
-        let l = locks[id] ?? NSLock()
-        locks[id] = l
-        guardLock.unlock()
-        l.lock()
-        defer { l.unlock() }
-        try body()
-    }
-}
-
 /// Extracts ZIP/CBZ/RAR/CBR image archives into the cache and returns image page URLs in natural order.
 enum ArchiveExtractor {
     static let imageExtensions: Set<String> = ["jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "tif", "tiff", "avif"]
@@ -46,18 +29,11 @@ enum ArchiveExtractor {
         return pages
     }
 
-    static func safeRelativePath(_ name: String) -> String? {
-        let parts = name.split(separator: "/").map(String.init)
-        if parts.isEmpty || parts.contains("..") || parts.contains(where: { $0.hasPrefix("__MACOSX") }) { return nil }
-        if parts.last?.hasPrefix(".") == true { return nil }
-        return parts.joined(separator: "/")
-    }
-
     private static func extractZip(_ url: URL, to dir: URL) throws {
         let zip = try MiniZip(url: url)
         for e in zip.entries where !e.isDirectory {
             let name = e.name.replacingOccurrences(of: "\\", with: "/")
-            guard let rel = safeRelativePath(name) else { continue }
+            guard let rel = ArchivePath.safe(name) else { continue }
             let ext = (rel as NSString).pathExtension.lowercased()
             guard imageExtensions.contains(ext) else { continue }
             let out = dir.appendingPathComponent(rel)
@@ -72,7 +48,7 @@ enum ArchiveExtractor {
         let entries = try archive.entries()
         for e in entries where !e.directory {
             let name = e.fileName.replacingOccurrences(of: "\\", with: "/")
-            guard let rel = safeRelativePath(name) else { continue }
+            guard let rel = ArchivePath.safe(name) else { continue }
             let ext = (rel as NSString).pathExtension.lowercased()
             guard imageExtensions.contains(ext) else { continue }
             let out = dir.appendingPathComponent(rel)

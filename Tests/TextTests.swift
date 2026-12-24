@@ -1,0 +1,182 @@
+import Foundation
+
+func testTextMap() {
+    // Two lines of ten letters, 10 points each; the page text starts at character 100 of the book.
+    let text = "abcdefghijklmnopqrst"
+    func line(_ i: Int) -> PageTextMap.Line {
+        .init(range: NSRange(location: 100 + i * 10, length: 10), rect: CGRect(x: 20, y: 30 + CGFloat(i) * 24, width: 100, height: 16),
+              edges: (0...10).map { 20 + CGFloat($0) * 10 })
+    }
+    let map = PageTextMap(page: 4, vertical: false, text: text, base: 100, lines: [line(0), line(1)])
+    equal(map.index(at: CGPoint(x: 21, y: 38)), 100)
+    equal(map.index(at: CGPoint(x: 119, y: 38)), 109)
+    equal(map.index(at: CGPoint(x: 300, y: 60)), 119, "past the end of a line")
+    equal(map.index(at: CGPoint(x: 300, y: 60), slop: 24), nil, "too far from any word")
+    equal(map.index(at: CGPoint(x: 55, y: 49)), 103, "between lines goes to the nearer one")
+    equal(map.caret(at: CGPoint(x: 54, y: 38)), 103)
+    equal(map.caret(at: CGPoint(x: 56, y: 38)), 104)
+    let rects = map.rects(for: NSRange(location: 105, length: 10))
+    equal(rects, [CGRect(x: 70, y: 30, width: 50, height: 16), CGRect(x: 20, y: 54, width: 50, height: 16)])
+    equal(map.string(in: NSRange(location: 105, length: 10)), "fghijklmno")
+    equal(map.string(in: NSRange(location: 0, length: 103)), "abc", "only the part on this page")
+    equal(map.rects(for: NSRange(location: 0, length: 50)), [])
+
+    // Vertical writing: columns from right to left, characters downwards.
+    let v = PageTextMap(page: 0, vertical: true, text: "いろはにほへと", base: 0, lines: [
+        .init(range: NSRange(location: 0, length: 4), rect: CGRect(x: 80, y: 10, width: 16, height: 64), edges: [10, 26, 42, 58, 74]),
+        .init(range: NSRange(location: 4, length: 3), rect: CGRect(x: 50, y: 10, width: 16, height: 48), edges: [10, 26, 42, 58]),
+    ])
+    equal(v.index(at: CGPoint(x: 88, y: 30)), 1)
+    equal(v.index(at: CGPoint(x: 55, y: 45)), 6)
+    equal(v.rects(for: NSRange(location: 3, length: 2)), [CGRect(x: 80, y: 58, width: 16, height: 16), CGRect(x: 50, y: 10, width: 16, height: 16)])
+
+    // Emoji and accents stay whole.
+    let e = PageTextMap(page: 0, vertical: false, text: "a👍🏽b", base: 10, lines: [])
+    equal(e.snapped(NSRange(location: 12, length: 1)), NSRange(location: 11, length: 4))
+
+    let s = "「行くよ。」と彼は言った。値は3.14だ！？本当に。 Yes. Mr.X came" as NSString
+    func sentence(_ probe: String) -> String {
+        s.substring(with: PageTextMap.sentence(in: s, at: s.range(of: probe).location))
+    }
+    equal(sentence("行く"), "「行くよ。」")
+    equal(sentence("彼"), "と彼は言った。")
+    equal(sentence("14"), "値は3.14だ！？")
+    equal(sentence("本当"), "本当に。")
+    equal(sentence("Yes"), "Yes.")
+    equal(sentence("came"), "Mr.X came")
+    equal(PageTextMap.sentence(in: "", at: 0), NSRange(location: 0, length: 0))
+}
+
+func testMarkup() {
+    // What 1.2 did to a text. The new parser must give the same characters, or every saved position moves.
+    func cleanedBefore(_ raw: String) -> String {
+        var s = raw.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        if s.contains("《") {
+            s = s.replacingOccurrences(of: "《[^》]{0,40}》", with: "", options: .regularExpression)
+            s = s.replacingOccurrences(of: "｜", with: "")
+        }
+        if s.contains("［＃") { s = s.replacingOccurrences(of: "［＃[^］]{0,80}］", with: "", options: .regularExpression) }
+        return s
+    }
+    let samples = [
+        "吾輩《わがはい》は猫《ねこ》である。\r\n名前はまだ無い。",
+        "｜昼寝《ひるね》をし、武蔵野｜全体《ぜんたい》を｜見る",
+        "［＃８字下げ］一［＃「一」は中見出し］\n　すごい［＃「すごい」に傍点］と旦那《だんな》［＃「旦那《だんな》」に傍点］は言った。",
+        "ジョバンニ《主人公》とＡ組《えーぐみ》、《》空、々《どう》",
+        "閉じない《ルビ と ［＃注記",
+        "",
+    ]
+    for t in samples { equal(TextMarkup.parse(t).text, cleanedBefore(t), "same characters as before") }
+
+    func ruby(_ t: String) -> [String] {
+        let r = TextMarkup.parse(t)
+        return r.ruby.map { (r.text as NSString).substring(with: $0.range) + "=" + $0.text }
+    }
+    equal(ruby(samples[0]), ["吾輩=わがはい", "猫=ねこ"])
+    equal(ruby(samples[1]), ["昼寝=ひるね", "全体=ぜんたい"])
+    equal(ruby(samples[2]), ["旦那=だんな"])
+    equal(ruby("時々《ときどき》、ヴェネツィア《水の都》"), ["時々=ときどき", "ヴェネツィア=水の都"])
+    equal(ruby("｜お母《かあ》さん"), ["お母=かあ"])
+
+    let notes = TextMarkup.parse(samples[2])
+    let ns = notes.text as NSString
+    equal(notes.headings.map { ns.substring(with: $0.range) + "\($0.level)" }, ["一2"])
+    equal(notes.dots.map { ns.substring(with: $0) }, ["すごい", "旦那"])
+    let block = TextMarkup.parse("［＃大見出し］序の章［＃大見出し終わり］\n本文")
+    equal(block.headings.map { (block.text as NSString).substring(with: $0.range) }, ["序の章"])
+
+    let dashes = String(repeating: "-", count: 55)
+    let legend = "銀河鉄道の夜\n宮沢賢治\n\n\(dashes)\n【テキスト中に現れる記号について】\n\n《》：ルビ\n（例）北十字《きたじふじ》\n\(dashes)\n\n一、午后の授業"
+    let parsed = TextMarkup.parse(legend)
+    let l = (parsed.text as NSString).substring(with: parsed.legend!)
+    check(l.hasPrefix("---") && l.hasSuffix("---") && l.contains("記号について") && !l.contains("午后"), "legend found")
+
+    // Vertical writing.
+    func up(_ t: String) -> (String, [String]) {
+        let r = TextMarkup.upright(t)
+        equal((r.text as NSString).length, (t as NSString).length, "length never changes")
+        return (r.text, r.combined.map { (r.text as NSString).substring(with: $0) })
+    }
+    check(up("12月24日の午後3時") == ("12月24日の午後３時", ["12", "24"]), "\(up("12月24日の午後3時"))")
+    check(up("2026年に100人") == ("２０２６年に100人", ["100"]), "\(up("2026年に100人"))")
+    check(up("本当!?まさか！？嘘!") == ("本当!?まさか!?嘘！", ["!?", "!?"]), "\(up("本当!?まさか！？嘘!"))")
+    check(up("iPhone 18とA4、3.14、1,000円、A組") == ("iPhone 18とA4、3.14、1,000円、Ａ組", ["18"]), "\(up("iPhone 18とA4、3.14、1,000円、A組"))")
+}
+
+func testPlainText() {
+    let raw = "題\n\n第一章　はじめ\n\n　吾輩《わがはい》は猫である。\n\n\n　つづき\n第二章　おわり\n　完《かん》"
+    let ch = RichText.fromPlainText(raw, fallbackTitle: "本")
+    equal(ch.map(\.title), ["本", "第一章　はじめ", "第二章　おわり"])
+    equal(ch[1].plain, "第一章　はじめ\n\n　吾輩は猫である。\n\n　つづき\n")
+    let at = (ch[1].plain as NSString).range(of: "吾輩")
+    var r = NSRange()
+    equal(ch[1].rich.attribute(.duoRuby, at: at.location, effectiveRange: &r) as? String, "わがはい")
+    equal(r, at)
+    equal(ch[1].rich.attribute(.duoHeading, at: 0, effectiveRange: nil) as? Int, 2)
+    equal(ch[2].plain, "第二章　おわり\n　完\n")
+    // Headings that only the notes give away.
+    let notes = "［＃７字下げ］一［＃「一」は中見出し］\nあ\n［＃７字下げ］二［＃「二」は中見出し］\nい"
+    equal(RichText.fromPlainText(notes, fallbackTitle: "x").map(\.title), ["一", "二"])
+}
+
+func testEPUB() throws {
+    let page = """
+    <?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>x</title></head><body>
+    <h1>一章</h1><p><ruby>銀<rt>ぎん</rt>河<rt>が</rt></ruby>の<ruby><rb>岸</rb><rp>(</rp><rt>きし</rt><rp>)</rp></ruby>に<ruby><rb>北</rb><rb>極</rb><rt>ほっ</rt><rt>きょく</rt></ruby>。</p></body></html>
+    """
+    let opf = """
+    <?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:title>夜</dc:title><dc:creator>賢治</dc:creator></metadata><manifest><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/></manifest>
+    <spine page-progression-direction="rtl"><itemref idref="a"/></spine></package>
+    """
+    let container = """
+    <?xml version="1.0"?><container xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OPS/book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>
+    """
+    let zip = makeZip([("META-INF/container.xml", Data(container.utf8)), ("OPS/book.opf", Data(opf.utf8)), ("OPS/a.xhtml", Data(page.utf8)),
+                       ("../evil.txt", Data("no".utf8))])
+    try FileManager.default.createDirectory(at: Library.root, withIntermediateDirectories: true)
+    let url = Library.root.appendingPathComponent("t.epub")
+    try zip.write(to: url)
+    let pkg = try EPUBParser.open(fileURL: url, bookID: UUID())
+    equal(pkg.title, "夜")
+    equal(pkg.author, "賢治")
+    equal(pkg.rightToLeft, true)
+    equal(FileManager.default.fileExists(atPath: Library.root.appendingPathComponent("evil.txt").path), false)
+    let ch = RichText.fromXHTML(url: pkg.spine[0], title: "t")
+    equal(ch.plain, "一章\n銀河の岸に北極。\n")
+    var found: [String] = []
+    ch.rich.enumerateAttribute(.duoRuby, in: NSRange(location: 0, length: ch.rich.length), options: []) { v, r, _ in
+        if let v = v as? String { found.append((ch.plain as NSString).substring(with: r) + "=" + v) }
+    }
+    equal(found, ["銀=ぎん", "河=が", "岸=きし", "北=ほっ", "極=きょく"])
+}
+
+func testZip() throws {
+    let files = [("001.jpg", Data("one".utf8)), ("絵/002.jpg", Data(repeating: 7, count: 300)), ("空/", Data())]
+    for wide in [false, true] {
+        let z = try MiniZip(data: makeZip(files, zip64: wide))
+        equal(z.entries.map(\.name), files.map(\.0), "zip64 \(wide)")
+        for (e, f) in zip(z.entries, files) { equal(try z.extract(e), f.1) }
+        equal(z.entries[2].isDirectory, true)
+    }
+    // Damaged archives have to be refused, never trap.
+    let good = makeZip(files, zip64: true)
+    var refused = 0
+    for cut in stride(from: 0, to: good.count, by: 7) {
+        do {
+            let z = try MiniZip(data: good.prefix(cut))
+            for e in z.entries { _ = try? z.extract(e) }
+        } catch { refused += 1 }
+    }
+    check(refused > 0, "cut archives")
+    var seed: UInt64 = 42
+    for _ in 0..<500 {
+        var bad = good
+        for _ in 0..<3 {
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            bad[Int(seed >> 33) % bad.count] = UInt8(truncatingIfNeeded: seed >> 20)
+        }
+        if let z = try? MiniZip(data: bad) { for e in z.entries { _ = try? z.extract(e) } }
+    }
+    check(ArchivePath.safe("a/../b") == nil && ArchivePath.safe("__MACOSX/x") == nil && ArchivePath.safe("a//b.jpg") == "a/b.jpg", "paths")
+}

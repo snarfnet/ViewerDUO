@@ -3,5 +3,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 OUT=$(mktemp -d)
-swiftc -swift-version 5 ViewerDUO/Models/Book.swift Tests/main.swift -o "$OUT/tests"
+trap 'rm -rf "$OUT"' EXIT
+APP=ViewerDUO
+swiftc -swift-version 5 -Onone -o "$OUT/tests" Tests/*.swift \
+  $APP/Models/Book.swift $APP/Models/L10n.swift $APP/Models/ReadingLog.swift \
+  $APP/Services/PageTextMap.swift $APP/Services/TextMarkup.swift $APP/Services/RichText.swift \
+  $APP/Services/EPUBParser.swift $APP/Services/ExtractionSupport.swift $APP/Services/MiniZip.swift
 "$OUT/tests"

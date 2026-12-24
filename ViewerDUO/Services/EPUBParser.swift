@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationXML)   // XMLParser lives in its own module on Linux, where the tests also run.
+import FoundationXML
+#endif
 
 // MARK: - Tiny XML tree
 
@@ -52,7 +55,7 @@ final class DVXMLTreeParser: NSObject, XMLParserDelegate {
         p.shouldResolveExternalEntities = false
         let d = DVXMLTreeParser()
         p.delegate = d
-        p.parse()
+        _ = p.parse()
         return d.root
     }
 
@@ -120,7 +123,7 @@ enum EPUBParser {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let zip = try MiniZip(url: fileURL)
             for e in zip.entries where !e.isDirectory {
-                guard let rel = ArchiveExtractor.safeRelativePath(e.name.replacingOccurrences(of: "\\", with: "/")) else { continue }
+                guard let rel = ArchivePath.safe(e.name.replacingOccurrences(of: "\\", with: "/")) else { continue }
                 let out = dir.appendingPathComponent(rel)
                 try FileManager.default.createDirectory(at: out.deletingLastPathComponent(), withIntermediateDirectories: true)
                 if let d = try? zip.extract(e) { try d.write(to: out) }

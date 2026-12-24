@@ -1,5 +1,4 @@
 import Foundation
-import UIKit
 
 /// Semantic attributes carried by a chapter's text before typography is applied.
 extension NSAttributedString.Key {
@@ -10,6 +9,9 @@ extension NSAttributedString.Key {
     static let duoQuote = NSAttributedString.Key("duo.quote")
     static let duoImage = NSAttributedString.Key("duo.image")       // URL
     static let duoPre = NSAttributedString.Key("duo.pre")
+    static let duoRuby = NSAttributedString.Key("duo.ruby")         // String: the reading printed beside the word
+    static let duoDots = NSAttributedString.Key("duo.dots")         // a dot beside every character
+    static let duoSmall = NSAttributedString.Key("duo.small")       // notes about the text rather than the text
 }
 
 struct ChapterText {
@@ -41,40 +43,67 @@ enum RichText {
         return headingPatterns.contains { $0.firstMatch(in: t, options: [], range: r) != nil }
     }
 
-    /// Cleans Aozora-Bunko style annotations: ｜漢字《かんじ》 ruby and ［＃…］ typesetting notes.
-    static func cleanPlain(_ raw: String) -> String {
-        var s = raw.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
-        if s.contains("《") {
-            s = s.replacingOccurrences(of: "《[^》]{0,40}》", with: "", options: .regularExpression)
-            s = s.replacingOccurrences(of: "｜", with: "")
-        }
-        if s.contains("［＃") {
-            s = s.replacingOccurrences(of: "［＃[^］]{0,80}］", with: "", options: .regularExpression)
-        }
-        return s
-    }
+    /// The words of an Aozora-Bunko style text without its typesetting notes.
+    static func cleanPlain(_ raw: String) -> String { TextMarkup.parse(raw).text }
 
     static func fromPlainText(_ raw: String, fallbackTitle: String) -> [ChapterText] {
-        let text = cleanPlain(raw)
-        let lines = text.components(separatedBy: "\n")
-        let headingIdx = lines.indices.filter { isHeading(lines[$0]) }
+        let markup = TextMarkup.parse(raw)
+        let whole = NSMutableAttributedString(string: markup.text)
+        for r in markup.ruby { whole.addAttribute(.duoRuby, value: r.text, range: r.range) }
+        for r in markup.dots { whole.addAttribute(.duoDots, value: true, range: r) }
+        if let r = markup.legend { whole.addAttribute(.duoSmall, value: true, range: r) }
+
+        struct Line {
+            var range: NSRange
+            var text: String
+            var level: Int
+        }
+        let ns = whole.string as NSString
+        var lines: [Line] = []
+        var declared = markup.headings.sorted { $0.range.location < $1.range.location }[...]
+        var location = 0
+        for text in markup.text.components(separatedBy: "\n") {
+            let range = NSRange(location: location, length: (text as NSString).length)
+            location += range.length + 1
+            var level = 0
+            while let h = declared.first, h.range.location < location {
+                if h.range.location >= range.location, h.range.length <= 60 { level = h.level }
+                declared.removeFirst()
+            }
+            let inLegend = markup.legend.map { NSLocationInRange(range.location, $0) } ?? false
+            if level == 0, !inLegend, isHeading(text) { level = 2 }
+            lines.append(Line(range: range, text: text, level: level))
+        }
+        let headingIdx = lines.indices.filter { lines[$0].level > 0 }
         var chapters: [ChapterText] = []
 
-        func build(_ slice: ArraySlice<String>, title: String, headingLine: String?) -> ChapterText {
-            let out = NSMutableAttributedString()
-            if let h = headingLine {
-                out.append(NSAttributedString(string: h.trimmingCharacters(in: .whitespaces) + "\n",
-                                              attributes: [.duoHeading: 2, .duoBold: true]))
+        func trimmed(_ r: NSRange) -> NSRange {
+            var a = r.location, b = r.location + r.length
+            let blank = CharacterSet.whitespaces
+            func isBlank(_ i: Int) -> Bool { UnicodeScalar(ns.character(at: i)).map(blank.contains) ?? false }
+            while a < b, isBlank(a) { a += 1 }
+            while b > a, isBlank(b - 1) { b -= 1 }
+            return NSRange(location: a, length: b - a)
+        }
+
+        func build(_ slice: ArraySlice<Line>, title: String, heading: Line?) -> ChapterText {
+            let out = NSMutableAttributedString(string: "")
+            if let h = heading {
+                let line = NSMutableAttributedString(attributedString: whole.attributedSubstring(from: trimmed(h.range)))
+                line.append(NSAttributedString(string: "\n"))
+                line.addAttributes([.duoHeading: min(3, max(2, h.level)), .duoBold: true], range: NSRange(location: 0, length: line.length))
+                out.append(line)
             }
             var blank = 0
             for line in slice {
-                if line.trimmingCharacters(in: .whitespaces).isEmpty {
+                if line.text.trimmingCharacters(in: .whitespaces).isEmpty {
                     blank += 1
                     if blank == 1 { out.append(NSAttributedString(string: "\n")) }
                     continue
                 }
                 blank = 0
-                out.append(NSAttributedString(string: line + "\n"))
+                out.append(whole.attributedSubstring(from: line.range))
+                out.append(NSAttributedString(string: "\n"))
             }
             return ChapterText(title: title, rich: out)
         }
@@ -82,17 +111,17 @@ enum RichText {
         if headingIdx.count >= 2 {
             if headingIdx[0] > 0 {
                 let pre = lines[0..<headingIdx[0]]
-                if pre.contains(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) {
-                    chapters.append(build(pre, title: fallbackTitle, headingLine: nil))
+                if pre.contains(where: { !$0.text.trimmingCharacters(in: .whitespaces).isEmpty }) {
+                    chapters.append(build(pre, title: fallbackTitle, heading: nil))
                 }
             }
             for (k, h) in headingIdx.enumerated() {
                 let end = k + 1 < headingIdx.count ? headingIdx[k + 1] : lines.count
                 let body = lines[(h + 1)..<end]
-                chapters.append(build(body, title: lines[h].trimmingCharacters(in: .whitespaces), headingLine: lines[h]))
+                chapters.append(build(body, title: lines[h].text.trimmingCharacters(in: .whitespaces), heading: lines[h]))
             }
         } else {
-            chapters.append(build(lines[...], title: fallbackTitle, headingLine: nil))
+            chapters.append(build(lines[...], title: fallbackTitle, heading: nil))
         }
         return chapters
     }
@@ -126,7 +155,7 @@ enum RichText {
         for (k, v) in namedEntities where raw.contains(k) {
             raw = raw.replacingOccurrences(of: k, with: v)
         }
-        let out = NSMutableAttributedString()
+        let out = NSMutableAttributedString(string: "")
         if let data = raw.data(using: .utf8), let root = DVXMLTreeParser.parse(data) {
             let body = root.first("body") ?? root
             var ctx = WalkContext(baseURL: url.deletingLastPathComponent())
@@ -223,6 +252,9 @@ enum RichText {
         case "hr":
             out.append(NSAttributedString(string: "\u{2014}\u{2014}\u{2014}\n", attributes: [.duoCenter: true]))
             return
+        case "ruby":
+            walkRuby(node, into: out, ctx: &ctx)
+            return
         case "svg":
             // Many Japanese EPUBs wrap each illustration in <svg><image xlink:href=…/></svg>; keep only the pictures.
             for img in node.all("image") + node.all("img") { walk(img, into: out, ctx: &ctx) }
@@ -263,6 +295,58 @@ enum RichText {
         default: break
         }
         if isBlock { newline(out, ctx: ctx) }
+    }
+
+    /// <ruby>漢<rt>かん</rt>字<rt>じ</rt></ruby>: every reading belongs to the letters since the one before it.
+    private static func walkRuby(_ node: DVXMLNode, into out: NSMutableAttributedString, ctx: inout WalkContext) {
+        var start = out.length
+        /// <rb>…</rb><rb>…</rb><rt>…</rt><rt>…</rt>: bases first, then their readings in the same order.
+        var bases: [NSRange] = []
+        func attach(_ reading: String, to range: NSRange) {
+            let text = reading.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard range.length > 0, !text.isEmpty else { return }
+            out.addAttribute(.duoRuby, value: text, range: range)
+        }
+        func visit(_ n: DVXMLNode) {
+            for piece in n.pieces {
+                switch piece {
+                case .text(let t):
+                    // Indentation between the tags is not part of the word.
+                    if !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { appendText(t, into: out, ctx: &ctx) }
+                case .child(let c):
+                    switch c.name.lowercased() {
+                    case "rt":
+                        let reading = flatText(c)
+                        if !bases.isEmpty {
+                            attach(reading, to: bases.removeFirst())
+                        } else {
+                            attach(reading, to: NSRange(location: start, length: out.length - start))
+                        }
+                        start = out.length
+                    case "rp":
+                        break
+                    case "rtc":
+                        visit(c)
+                    case "rb":
+                        let from = out.length
+                        appendChildren(c, into: out, ctx: &ctx)
+                        if out.length > from { bases.append(NSRange(location: from, length: out.length - from)) }
+                    default:
+                        walk(c, into: out, ctx: &ctx)
+                    }
+                }
+            }
+        }
+        visit(node)
+    }
+
+    private static func flatText(_ n: DVXMLNode) -> String {
+        n.pieces.reduce(into: "") { s, piece in
+            switch piece {
+            case .text(let t): s += t
+            case .child(let c): s += flatText(c)
+            }
+        }
     }
 
     private static func appendChildren(_ node: DVXMLNode, into out: NSMutableAttributedString, ctx: inout WalkContext) {
