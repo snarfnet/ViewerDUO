@@ -1,10 +1,11 @@
 import Foundation
 
 /// The hand's way through one turn, a hundred and twenty looks a second. `hurryAt`: when the reader loses patience.
-private func way(spread: Bool, rtl: Bool, direction: Int, hurryAt: Double? = nil) -> (poses: [(time: Double, pose: HandPose)], engine: CurlEngine, rest: Double) {
+private func way(spread: Bool, rtl: Bool, direction: Int, hurryAt: Double? = nil, view: CGSize? = nil, aspect: CGFloat = 1.45)
+    -> (poses: [(time: Double, pose: HandPose)], engine: CurlEngine, rest: Double) {
     let e = CurlEngine()
-    e.layout = BookLayout.make(viewSize: spread ? CGSize(width: 1024, height: 740) : CGSize(width: 393, height: 760), spread: spread, rtl: rtl,
-                               aspect: 1.45, hingeX: nil, hingeGap: 0)
+    e.layout = BookLayout.make(viewSize: view ?? (spread ? CGSize(width: 1024, height: 740) : CGSize(width: 393, height: 760)), spread: spread, rtl: rtl,
+                               aspect: aspect, hingeX: nil, hingeGap: 0)
     e.pageCount = 9
     e.page = 4
     precondition(e.autoTurn(direction: direction, now: 0))
@@ -22,6 +23,12 @@ private func way(spread: Bool, rtl: Bool, direction: Int, hurryAt: Double? = nil
         t += 1.0 / 120
     }
     return (poses, e, rest)
+}
+
+/// Where the hand's pictures end: so far below the fingertip, and what shows there lies between `from` and `to`.
+/// (HandView.swift has the pictures' sizes; it needs UIKit and cannot be asked here.)
+private enum HandEnd {
+    static let below: CGFloat = 0.42, from: CGFloat = -0.13, to: CGFloat = 0.08
 }
 
 func testHand() {
@@ -62,6 +69,37 @@ func testHand() {
         let lean = poses.map { $0.pose.angle * (first.pose.left ? 1 : -1) }
         check(lean.allSatisfy { $0 > 0.4 && $0 < 1.0 }, "\(name): leans \(lean.min()!)...\(lean.max()!)")
         check(first.pose.scale * TurningHand.width <= 250.5 && first.pose.scale * TurningHand.width >= min(250, pw * 0.5) - 0.5, "\(name): size")
+    }
+
+    // The pictures end 0.42 m below the fingertip, near the elbow. Where they end must never be seen: not the arm's
+    // cut, and not the end of its shadow, on any screen and whatever shape the book has.
+    let screens: [(String, CGSize, Bool)] = [
+        ("iPhone", CGSize(width: 402, height: 874), false), ("iPhone on its side", CGSize(width: 874, height: 402), true),
+        ("iPhone on its side, one page", CGSize(width: 874, height: 402), false), ("small iPhone", CGSize(width: 375, height: 667), false),
+        ("iPad", CGSize(width: 820, height: 1180), false), ("iPad, two pages", CGSize(width: 820, height: 1180), true),
+        ("iPad on its side", CGSize(width: 1366, height: 1024), true), ("iPad on its side, one page", CGSize(width: 1366, height: 1024), false),
+        ("Duo unfolded", CGSize(width: 780, height: 874), true), ("a window beside another", CGSize(width: 507, height: 1024), false)]
+    for (screen, size, spread) in screens {
+        for aspect: CGFloat in [1.3, 1.45, 0.75, 0.45, 2.2] {
+            for (rtl, direction) in [(false, 1), (false, -1), (true, 1), (true, -1)] {
+                let (poses, _, _) = way(spread: spread, rtl: rtl, direction: direction, view: size, aspect: aspect)
+                var seen = 0.0, worst = ""
+                for (time, pose) in poses where pose.opacity > 0.02 {
+                    // Across the pictures' lower edge, as far as the arm and its shadows reach there: in metres from the
+                    // fingertip, to the right hand's right.
+                    let side: CGFloat = pose.left ? -1 : 1
+                    for i in 0...16 {
+                        let u = (HandEnd.from + (HandEnd.to - HandEnd.from) * CGFloat(i) / 16) * pose.scale * side, v = HandEnd.below * pose.scale
+                        let x = pose.tip.x + u * cos(pose.angle) - v * sin(pose.angle), y = pose.tip.y + u * sin(pose.angle) + v * cos(pose.angle)
+                        if x > 0, x < size.width, y > 0, y < size.height {
+                            let inside = Double(min(min(x, size.width - x), min(y, size.height - y)))
+                            if inside > seen { seen = inside; worst = "at \(time), \(Int(x)) \(Int(y))" }
+                        }
+                    }
+                }
+                check(seen == 0, "\(screen) \(aspect) \(rtl ? "rtl" : "ltr") \(direction): the end of the arm shows, \(seen) points inside \(worst)")
+            }
+        }
     }
 
     // A reader in a hurry: the hand makes room at once.

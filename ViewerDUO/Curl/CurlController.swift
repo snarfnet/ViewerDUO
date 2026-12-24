@@ -93,7 +93,20 @@ final class CurlController: ObservableObject {
 
     /// A hand comes and turns the page whenever the app turns it by itself: after a tap on the edge, on a timer, while
     /// reading aloud. Never while the reader's own finger has the page.
-    var showsHand = false { didSet { if showsHand { readyHand() } else { dropHand() } } }
+    var showsHand = false {
+        didSet {
+            guard showsHand != oldValue else { return }
+            if showsHand {
+                HandArt.shared.enter()
+                readyHand()
+            } else {
+                hand = nil
+                HandArt.shared.leave()
+                // Said even if no hand is to be seen: the view lets go of the pictures at this.
+                onHand?(nil)
+            }
+        }
+    }
     /// Draws the hand; nil takes it away. Set by the view the pages are drawn in.
     var onHand: ((HandPose?) -> Void)?
     private var hand: TurningHand?
@@ -152,6 +165,8 @@ final class CurlController: ObservableObject {
     deinit {
         // The display link retains its target, not the controller; without this it kept firing after the reader closed.
         link?.invalidate()
+        // A reader that went without closing must not keep the hand's pictures in memory for good.
+        if showsHand { DispatchQueue.main.async { HandArt.shared.leave() } }
     }
 
     var currentOffset: Int { source?.offset(forPage: page) ?? page }
@@ -917,6 +932,7 @@ final class CurlController: ObservableObject {
     func close() {
         loadToken += 1
         stopAnimating()
+        showsHand = false
         onHand = nil
         onCenterTap = nil
         onDoubleTap = nil
