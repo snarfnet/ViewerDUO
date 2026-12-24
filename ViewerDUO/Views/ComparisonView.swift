@@ -28,15 +28,20 @@ struct ComparisonView: View {
                             if first == nil { first = book }
                             else if first?.id != book.id { second = book }
                         } label: {
-                            HStack {
-                                VStack(alignment: .leading) {
-                                    Text(book.title)
-                                    if !book.author.isEmpty { Text(book.author).font(.caption).foregroundStyle(.secondary) }
+                            HStack(spacing: 14) {
+                                CoverImage(book: book, version: library.coverVersion)
+                                    .frame(width: 36, height: 51)
+                                    .clipShape(RoundedRectangle(cornerRadius: 3))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(book.title).font(DuoFont.title(15)).lineLimit(2)
+                                    if !book.author.isEmpty { Text(book.author).font(DuoFont.caption(12)).foregroundStyle(.secondary) }
                                 }
                                 Spacer()
-                                if first?.id == book.id { Image(systemName: "checkmark") }
+                                if first?.id == book.id { Image(systemName: "checkmark").foregroundStyle(settings.desk.accent) }
                             }
+                            .contentShape(Rectangle())
                         }
+                        .foregroundStyle(Color.primary)
                         .disabled(first?.id == book.id)
                     }
                     .navigationTitle(first == nil ? L10n.t("１冊目を選ぶ", "Choose the first book") : L10n.t("２冊目を選ぶ", "Choose the second book"))
