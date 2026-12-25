@@ -59,6 +59,8 @@ jobs:
         run: scripts/ci_build.sh ${{ matrix.flags }}
       - name: Screenshots
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        # Ends before the job's own time is up: a job that is stopped for that has left no log at all.
+        timeout-minutes: 46
         # Pairs of device and list.
         run: |
           STATUS=0

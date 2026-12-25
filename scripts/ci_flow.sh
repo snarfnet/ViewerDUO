@@ -28,12 +28,19 @@ for TRY in 1 2; do
   xcodebuild test-without-building "${XCODE[@]}" -resultBundlePath build/flow.xcresult \
     "${TESTS[@]}" -test-timeouts-enabled YES -maximum-test-execution-time-allowance 600 \
     -retry-tests-on-failure -test-iterations 2 > flow.log 2>&1 || STATUS=$?
-  # Once more only if the machine was too slow to bring the tests up at all; a test that failed has failed.
+  # Once more only if the machine was too slow to bring the tests up at all: the run failed and not one test began.
+  # A test that began has left its traces in the app (a book fetched, a star given), and a second run over those is
+  # not the same run; nor is a launch that failed once in the middle, and was made good, a reason to begin again.
+  [ "$STATUS" != 0 ] || break
+  grep -q "Test Case '.*' started" flow.log && break
   grep -qE "never finished bootstrapping|Failed to (launch|install)" flow.log || break
-  echo "the tests did not come up, try $TRY"
+  echo "the tests did not come up, try $TRY; the end of what was said:"
+  tail -15 flow.log | cut -c1-400
+  # Whatever came as far as the simulator goes, so that the next try finds what the first one should have found.
+  xcrun simctl uninstall "$DEVICE" com.tokyonasu.ViewerDUO > /dev/null 2>&1 || true
 done
 echo "tested after $SECONDS s"
-grep -E "error:|Test Case|^AUDIT|^STUCK|^SLOW|^ISSUE|^NOT FETCHED|^NO MENU|^TYPED|^KEYBOARD|Executed [0-9]" flow.log | grep -v "/SourcePackages/" | sort -u -s -k1,1000 | cut -c1-900 || true
+grep -E "error:|Test Case|^AUDIT|^STUCK|^SLOW|^ISSUE|^NOT FETCHED|^NO MENU|^LEFT BEHIND|^TYPED|^KEYBOARD|Executed [0-9]" flow.log | grep -v "/SourcePackages/" | sort -u -s -k1,1000 | cut -c1-900 || true
 if [ "$STATUS" != 0 ]; then tail -40 flow.log | cut -c1-400; fi
 AGAIN=$(grep -E "Test Case '.*' started.*Iteration 2 of" flow.log | sed -E "s/.*Test Case '-\[[^ ]+ ([A-Za-z0-9_]+)\]'.*/\1/" | sort -u | paste -sd ' ' -)
 if [ -n "$AGAIN" ]; then echo "::warning::Failed at first and run once more: $AGAIN (what they failed with is in the log, under ISSUE and STEPS)"; fi

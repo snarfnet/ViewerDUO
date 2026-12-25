@@ -34,6 +34,8 @@ jobs:
       - run: sudo xcode-select -s /Applications/Xcode_26.6.app
       - run: scripts/ci_project.sh --spec project-flow.yml
       - name: Build and tap through
+        # Ends before the job's own time is up: a job that is stopped for that may leave no log at all.
+        timeout-minutes: 94
         run: scripts/ci_flow.sh "${{ matrix.tests }}" SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
