@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.RectF
 import android.graphics.pdf.PdfRenderer
+import android.os.Build
 import android.os.ParcelFileDescriptor
 import com.tokyonasu.viewerduo.core.ChapterText
 import com.tokyonasu.viewerduo.core.Desk
@@ -220,6 +221,15 @@ class PictureSource(file: File) : PageSource {
             runCatching { Charset.forName("windows-31j") }.getOrNull() ?: runCatching { Charset.forName("Shift_JIS") }.getOrNull(),
             Charsets.ISO_8859_1,
         )
+
+        /**
+         * Newer systems refuse an archive in which a name begins with "/" or climbs out of its folder with "..": such
+         * names are dangerous to whoever unpacks an archive into files. Nothing is unpacked here (the pictures are
+         * read into memory, their names only put them in order), so the refusal would only keep a comic off the shelf.
+         */
+        init {
+            if (Build.VERSION.SDK_INT >= 34) runCatching { dalvik.system.ZipPathValidator.clearCallback() }
+        }
 
         /** The archive and the names of its pictures in the order of the pages. Throws what the last try threw. */
         private fun open(file: File): Pair<ZipFile, List<String>> {
