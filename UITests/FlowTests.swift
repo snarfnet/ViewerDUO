@@ -275,8 +275,9 @@ final class FlowTests: XCTestCase {
         behindTheBook("opened from the shelf")
     }
 
-    /// Says which of the shelf's own buttons VoiceOver could still find behind an open book. For reading, not for
-    /// failing: they have been found there, and this tells whether they still are.
+    /// Says which of the shelf's own buttons are still to be found behind an open book, as the tests see the app.
+    /// For reading, not for failing. (They are found there. Hiding the dock from VoiceOver by a word of its own did
+    /// not take them away, and gave 「２冊を比較」 the place of the whole dock, so that 「本を追加」 lay beneath it.)
     private func behindTheBook(_ how: String) {
         let ofTheShelf = NSPredicate(format: "label IN %@", ["本を追加", "２冊を比較", "Add books", "Compare two books"])
         let found = app.buttons.matching(ofTheShelf).allElementsBoundByIndex.map(\.label)
@@ -624,8 +625,15 @@ final class FlowTests: XCTestCase {
 
     func testWritingInTheBook() {
         open(guide)
+        // On a page that is known to have words where the finger goes down, the first of the first chapter: wherever
+        // the test before this one left the book, one page on from there may be the short last page of a chapter.
+        // A page on and back again, and the controls have stepped aside as they have for a reader who is reading.
+        go(to: "第一章")
+        let page = place().page
         at(0.96, 0.5).tap()
-        wait("the second page") { place().page > 1 }
+        wait("a page on") { place().page == page + 1 }
+        at(0.04, 0.5).tap()
+        wait("and back to the page with the words") { place().page == page }
         let words = at(0.5, 0.42)
         words.press(forDuration: 0.9)
         wait("the marker colours") { button("黄色のマーカー").isHittable }
