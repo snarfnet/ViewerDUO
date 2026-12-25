@@ -1,8 +1,9 @@
 name: Android
 # Builds the Android app, runs the tests of what it shares with the iPhone app, takes pictures of it in an emulator and
-# walks through it as a reader would. The app it builds is signed for trying out only; nothing here signs for release
-# or sends anything to a store. A build that came through all of it is laid out for anyone to fetch, if and only if
-# the prerelease "android-preview" exists: see the job "link".
+# walks through it as a reader would. The app it builds is signed for trying out only, with the key that lies in the
+# repository for that (android/preview.keystore); nothing here signs for release or sends anything to a store. A build
+# that came through all of it is laid out for anyone to fetch, if and only if the prerelease "android-preview" exists:
+# see the job "link".
 on:
   workflow_dispatch:
   push:
@@ -53,6 +54,14 @@ jobs:
       - name: Build the app
         working-directory: android
         run: ./gradlew :app:assembleDebug --console=plain
+
+      # A newer build goes on over the one on a reader's telephone, and the shelf stays, only if both are signed with
+      # the same key. The number is the SHA-256 of that key's certificate: whoever changes the key in the repository
+      # has to change it here too, knowing that no build after that goes on over one from before.
+      - name: The app is signed with the key for trying out
+        run: >
+          python3 android/scripts/signer.py android/app/build/outputs/apk/debug/app-debug.apk
+          a416f9ab5e591ef63b9db5c769453dee2a56397e4ab7bf2d79c25d42bc6bd6a8
 
       - uses: actions/upload-artifact@v4
         with:

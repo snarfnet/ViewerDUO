@@ -16,7 +16,22 @@ android {
         minSdk = 29
         targetSdk = 36
         versionCode = 1
-        versionName = "0.1"
+        // CI names the commit it built, and the word about the app says it: a reader who fetched a newer build can
+        // tell that it went on.
+        versionName = "0.1 (" + (System.getenv("GITHUB_SHA")?.take(7) ?: "dev") + ")"
+    }
+
+    // The app that is tried out is signed with one key from build to build, so that a newer one goes on over the one
+    // on a reader's telephone and the shelf stays. That key is no secret: it lies in this repository, and its password
+    // stands here. It says nothing about where an app comes from and is for trying out only. A key for a store never
+    // comes into the repository. CI asks every app it builds whether it is signed with this one (scripts/signer.py).
+    signingConfigs {
+        getByName("debug") {
+            storeFile = rootProject.file("preview.keystore")
+            storePassword = "viewerduo-preview"
+            keyAlias = "preview"
+            keyPassword = "viewerduo-preview"
+        }
     }
 
     buildTypes {

@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -318,6 +319,10 @@ fun ShelfScreen(
 @Composable
 private fun About(desk: Desk) {
     Text("Viewer DUO", color = desk.inkColor, fontSize = 22.sp, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold)
+    // Which build this is: whoever fetched a newer one can tell here that it went on.
+    val context = LocalContext.current
+    val version = remember { runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty() }
+    if (version.isNotEmpty()) Label(L10n.t("バージョン $version", "Version $version"), desk, 12, 0.6f)
     Label(
         L10n.t(
             "紙の本をめくる感触をそのまま画面に持ち込んだ書籍ビューアです。本はすべて端末内に保存され、外部へ送信されません。",

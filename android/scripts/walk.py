@@ -893,6 +893,15 @@ def shelf_settings(w, h):
     time.sleep(1.5)
     nodes = screen()
     check(find(nodes, text="設定") is None and find(nodes, desc="Viewer DUO の使い方") is not None, "the back button puts the settings away: the shelf again")
+    # Which build is on the telephone is said in the word about the app: a reader who fetched a newer one can tell
+    # that it went on.
+    if tap_on("the button for the word about the app", desc="このアプリについて"):
+        version = find(screen(), has="バージョン 0.1")
+        check(version is not None, "the word about the app says which build this is")
+        snap("walk_0_about")
+        key("4")
+        time.sleep(1.5)
+        check(find(screen(), has="バージョン") is None, "and the back button puts it away")
 
 
 def chosen_in_the_book(w, h):

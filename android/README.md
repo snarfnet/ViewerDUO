@@ -28,7 +28,7 @@ iPhone 版と同じ紙めくり・同じ組版で動く Android 版です。
 |---|---|
 | `core/` | Pure Kotlin, nothing of Android: the paper (`CurlEngine`), the hand (`TurningHand`), the sheets to draw (`Scene`), a closer look (`CloseUp`), reading texts (`TextMarkup`, `BookText`), the typesetter (`Typesetter`), the list of books (`Shelf`), words in two languages (`L10n`). Tested on any machine. |
 | `app/` | The app: OpenGL ES 3 drawing (`gl/`), printing pages and reading files (`book/`), what is kept (`data/`), the screens in Compose (`ui/`). |
-| `scripts/` | What CI runs in the emulator: pictures of every screen and a walk through the app. |
+| `scripts/` | What CI runs in the emulator: pictures of every screen and a walk through the app. And `signer.py`, which says with which key an APK is signed. |
 
 Every word shown on the screen is written as `L10n.t("日本語", "English")`, so the two languages cannot drift apart.
 
@@ -60,7 +60,8 @@ through the app as a reader would (`scripts/walk.py`). The walk has three parts:
 
 - `start`: the app from cold, twelve times, three of them on a new reader's telephone;
 - `reading`: the settings at the shelf with no book open (the sample of a page printed on the paper chosen, a choice
-  made there kept inside the book and one made in the book shown there), pages turned by a tap and by a finger drawn
+  made there kept inside the book and one made in the book shown there), the build named in the word about the app,
+  pages turned by a tap and by a finger drawn
   across them (from either half of the page), a closer look at
   the page and back, a keyboard's keys, the buttons for the volume, the time a page stays, pages that turn themselves
   with and without the hand, place and choices kept after the app was closed, and the book still open after the
@@ -91,11 +92,22 @@ app itself stopped answering or fell over is read in the telephone's log instead
 all the same when something is tried and does not work, the walk ends there (`walk.py` ends with 4) and the part is
 walked again in a new emulator.
 
-The APK is signed with a throwaway key for trying out. Each CI run makes a new key, so installing a newer build over
-an older one needs the older one uninstalled first. Nothing is signed for release and nothing is sent to a store.
+The APK is signed with a key for trying out, `preview.keystore`, which lies in this repository with its password
+(`app/build.gradle.kts`) and is the same for every build: a newer build installs over the one before it, and the shelf
+stays. Which build is on a telephone is said under "About this app" at the shelf (`0.1` and the commit CI built). The
+builds that show no version there were signed with keys that each CI run made for itself; such a build has to be
+uninstalled once. After every build CI asks the app whether it is signed with this key (`scripts/signer.py`; the
+SHA-256 of the key's certificate is in the workflow). The key is no secret, so anybody can sign an app with it: it
+says nothing about where an APK comes from, and only the APK under this repository's own link should be installed.
+Nothing is signed for release and nothing is sent to a store. A key for a store must never be put into the repository.
 
-CI の APK はお試し用の鍵で署名されています。実行のたびに鍵が変わるので、新しいものを入れるときは古いものを一度
-アンインストールしてください。Play ストア用の署名や提出は何も行いません。
+CI の APK は試作版専用の鍵 `preview.keystore` で署名されています。鍵はパスワード（`app/build.gradle.kts`）と一緒にこの
+リポジトリに置いてあり、どのビルドも同じ鍵なので、新しい版は前の版の上にそのまま入り、本棚も残ります。入っている版は
+本棚の「このアプリについて」で分かります（`0.1` と、CI がビルドしたコミット）。そこにバージョンが出ない版は、CI が
+実行のたびに作っていた別々の鍵で署名されているので、一度だけアンインストールが必要です。CI はビルドのたびに、APK が
+この鍵で署名されているかを確かめます（`scripts/signer.py`。鍵の証明書の SHA-256 はワークフローにあります）。この鍵は
+公開されていて誰でも署名に使えるので、APK の出どころを保証するものではありません。APK はこのリポジトリの公開リンクから
+だけ入れてください。Play ストア用の署名や提出は何も行いません。ストア用の鍵は決してリポジトリに置かないでください。
 
 ### The public link / 公開リンク
 
