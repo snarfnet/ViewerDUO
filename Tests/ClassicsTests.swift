@@ -128,14 +128,16 @@ private func testFetching() {
     let own = URL(string: "https://own.example/a.zip")!, copy = URL(string: "https://copy.example/a.txt")!
     let book = ClassicFetcher.File(data: Data("本".utf8), ext: "txt")
     enum End: Equatable, Sendable { case book(String), offline, missing }
-    /// `answers`: what each house says, and after how many seconds.
-    func fetch(_ answers: [String: (ClassicFetcher.Answer, Double)], patience: Double = 0.25) -> (End, Asked, Double) {
+    /// `answers`: what each house says, and after how many seconds. One that takes for ever neither answers nor lets
+    /// itself be called off.
+    func fetch(_ answers: [String: (ClassicFetcher.Answer, Double)], patience: Double = 0.25, limit: Double = 30) -> (End, Asked, Double) {
         let asked = Asked(), began = Date()
         let end: End = finished {
             do {
-                let file = try await ClassicFetcher.fetch(from: [own, copy], patience: patience, pause: 0.05) { url in
+                let file = try await ClassicFetcher.fetch(from: [own, copy], patience: patience, pause: 0.05, limit: limit) { url in
                     asked.note(url)
                     let (answer, after) = answers[url.host ?? ""]!
+                    if after == .infinity { await withUnsafeContinuation { (_: UnsafeContinuation<Void, Never>) in } }
                     try? await Task.sleep(nanoseconds: UInt64(after * 1_000_000_000))
                     if case .file(let f) = answer { return .file(ClassicFetcher.File(data: f.data + Data((url.host ?? "").utf8), ext: f.ext)) }
                     return answer
@@ -179,4 +181,41 @@ private func testFetching() {
     // No network at all: said at once.
     (end, asked, took) = fetch(["own.example": (.offline, 0.01), "copy.example": (.file(book), 0.01)])
     check(end == .offline && asked.hosts == ["own.example"], "offline is said at once, \(end) \(asked.hosts)")
+
+    // The house neither answers, nor gives up, nor lets itself be called off, as a network gone wrong may do. The
+    // book from the copy is not held back until it does.
+    (end, asked, took) = fetch(["own.example": (dropped, .infinity), "copy.example": (.file(book), 0.05)])
+    check(end == .book("copy.example") && took < 1.5, "a house that never answers does not keep the book, \(end) after \(took)")
+
+    // Both are like that: the reader is told after the time a round may take, once, and not left with a turning wheel.
+    (end, asked, took) = fetch(["own.example": (dropped, .infinity), "copy.example": (dropped, .infinity)], limit: 0.7)
+    check(end == .missing && took > 0.6 && took < 2 && asked.hosts == ["own.example", "copy.example"], "an end even if nobody answers, \(end) after \(took), \(asked.hosts)")
+    check(ClassicFetcher.lastTrouble.contains("own.example, copy.example"), "and it is written down who kept silent: \(ClassicFetcher.lastTrouble)")
+
+    // One says no and the other never answers.
+    (end, asked, took) = fetch(["own.example": (none, 0.01), "copy.example": (dropped, .infinity)], limit: 0.7)
+    check(end == .missing && took < 2 && ClassicFetcher.lastTrouble.contains("404") && ClassicFetcher.lastTrouble.contains("copy.example"),
+          "what was said and who kept silent, \(end) after \(took): \(ClassicFetcher.lastTrouble)")
+
+    // Whoever asked goes away while both are silent: the asking ends, and not as a book that could not be had.
+    let gone = Date()
+    let how: String = finished {
+        let asking = Task { () -> String in
+            do {
+                _ = try await ClassicFetcher.fetch(from: [own, copy], patience: 0.1, pause: 0.05, limit: 30) { _ in
+                    await withUnsafeContinuation { (_: UnsafeContinuation<Void, Never>) in }
+                    return .offline
+                }
+                return "a book"
+            } catch is CancellationError {
+                return "called off"
+            } catch {
+                return "missing"
+            }
+        }
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        asking.cancel()
+        return await asking.value
+    }
+    check(how == "called off" && Date().timeIntervalSince(gone) < 2, "called off while nobody answers: \(how) after \(Date().timeIntervalSince(gone))")
 }
