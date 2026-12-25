@@ -46,6 +46,47 @@ class AppLogicTest {
     }
 
     @Test
+    fun `A book of one page, and one that is still being set`() {
+        // What is on the screen before a text has been set: one page, open, nothing to turn.
+        for (spread in listOf(false, true)) {
+            for (rtl in listOf(false, true)) {
+                val e = engine(spread, rtl, 1, 0)
+                val scene = SceneBuilder.build(e, showStack = true)
+                assertTrue(scene.quads.isNotEmpty())
+                assertTrue(scene.quads.all { it.width > 0 && it.height > 0 })
+                assertTrue(!e.canGoForward && !e.canGoBackward)
+                assertTrue(SceneBuilder.wanted(e).all { it == 0 })
+            }
+        }
+    }
+
+    @Test
+    fun `The hand a moment into a turn, as pictures of the app show it`() {
+        for (spread in listOf(false, true)) {
+            for (rtl in listOf(false, true)) {
+                val e = engine(spread, rtl, 20, 4)
+                assertTrue(e.autoTurn(1, now = 0.0))
+                val hand = TurningHand(e.turn!!, e.layout, 0.0)
+                val moment = CurlEngine.AUTO_TURN * 0.16
+                var now = 0.0
+                var pose: HandPose? = null
+                while (now < moment) {
+                    now = minOf(moment, now + 1.0 / 120)
+                    e.tick(now)
+                    pose = hand.pose(e.turn, e.curl(), now)
+                }
+                val seen = assertNotNull(pose, "the hand is there")
+                assertTrue(seen.opacity > 0.5, "and to be seen: ${seen.opacity}")
+                assertTrue(e.isTurning, "the page has not come to rest")
+                // On the page it turns: within the view, not far outside it.
+                assertTrue(seen.tip.x > -40 && seen.tip.x < e.layout.viewSize.width + 40 && seen.tip.y > 0 && seen.tip.y < e.layout.viewSize.height)
+                // With pages from right to left it is the other hand.
+                assertEquals(rtl, seen.left)
+            }
+        }
+    }
+
+    @Test
     fun `The sheets while a page turns`() {
         val e = engine(false, false, 20, 4)
         assertTrue(e.autoTurn(1, now = 0.0))
