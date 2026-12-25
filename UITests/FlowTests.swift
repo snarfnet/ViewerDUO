@@ -56,16 +56,54 @@ final class FlowTests: XCTestCase {
     }
 
     private func wait(_ what: String, _ seconds: TimeInterval = 10, until done: () -> Bool) {
-        let end = Date().addingTimeInterval(seconds)
+        let began = Date(), end = began.addingTimeInterval(seconds)
+        func came() -> Bool {
+            guard done() else { return false }
+            // What came late came all the same; but a machine that needs most of the time it is given is worth knowing of.
+            let took = Date().timeIntervalSince(began)
+            if took > max(6, seconds * 0.6) { print("SLOW \(name): \(Int(took)) of \(Int(seconds)) s for: \(what)") }
+            return true
+        }
         while Date() < end {
-            if done() { return }
+            if came() { return }
             RunLoop.current.run(until: Date().addingTimeInterval(0.15))
         }
-        if done() { return }
+        if came() { return }
         pictured = true
         snap("stuck")
-        for b in app.buttons.allElementsBoundByIndex.prefix(60) { print("STUCK \(b.label) \(b.frame) \(b.isHittable ? "" : "covered")") }
+        let screen = app.frame
+        var covered: [(label: String, at: CGPoint)] = []
+        for b in app.buttons.allElementsBoundByIndex.prefix(60) {
+            let label = b.label, frame = b.frame, free = b.isHittable
+            print("STUCK \(label) \(frame) \(free ? "" : "covered")")
+            if !free, !label.isEmpty, screen.contains(CGPoint(x: frame.midX, y: frame.midY)) { covered.append((label, CGPoint(x: frame.midX, y: frame.midY))) }
+        }
+        // A button that stands on the screen and cannot be reached: the picture shows what covers it only if that can
+        // be seen. So everything the app holds at that place is named, from the bottom up.
+        for (label, point) in covered.prefix(2) {
+            for (i, thing) in things(at: point).suffix(40).enumerated() { print("STUCK over \(label) \(String(format: "%02d", i)) \(thing)") }
+        }
+        print("STUCK page of a book: \(paper.exists ? "there, \(place())" : "none")")
         XCTFail("waited \(Int(seconds)) s for: \(what)")
+    }
+
+    /// Everything the app holds at one point of the screen, in the order in which it lies there, each in a line: its
+    /// kind, its place, its name. Read off one description of the whole app, which costs one look at it and no more.
+    private func things(at point: CGPoint) -> [String] {
+        let number = "(-?[0-9.]+)"
+        guard let frame = try? NSRegularExpression(pattern: "\\{\\{\(number), \(number)\\}, \\{\(number), \(number)\\}\\}"),
+              let address = try? NSRegularExpression(pattern: "0x[0-9a-fA-F]+, ") else { return [] }
+        var found: [String] = []
+        for line in app.debugDescription.split(separator: "\n") {
+            let text = String(line), all = NSRange(text.startIndex..., in: text)
+            guard let m = frame.firstMatch(in: text, range: all) else { continue }
+            let n = (1...4).compactMap { Range(m.range(at: $0), in: text).flatMap { Double(text[$0]) } }
+            guard n.count == 4, CGRect(x: n[0], y: n[1], width: n[2], height: n[3]).contains(point) else { continue }
+            let depth = text.prefix { $0 == " " }.count / 2
+            let words = address.stringByReplacingMatches(in: text, range: all, withTemplate: "").trimmingCharacters(in: .whitespaces)
+            found.append("depth \(depth): \(words.prefix(200))")
+        }
+        return found
     }
 
     private func button(_ label: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch }
@@ -258,13 +296,27 @@ final class FlowTests: XCTestCase {
     /// A long press on the icon leads straight back to the page.
     func testFromTheIcon() {
         open(guide)
+        // From the first page, wherever an earlier try left the book. The page after it begins the first chapter in
+        // whatever type the book is set, and only of such a place does the number of its page say where it is:
+        // started from its icon the app speaks the language of the telephone, not the one it is given here, and that
+        // sets the same book in another type, with other pages. (A second try that began one page on has looked for
+        // the third page where the book, rightly, lay open at the second.)
+        var back = 0
+        while back < 12, place().page > 1 {
+            let was = place().page
+            at(0.04, 0.5).tap()
+            wait("a page back, towards the first") { place().page < was }
+            back += 1
+        }
         at(0.96, 0.5).tap()
-        wait("the second page") { place().page > 1 }
+        wait("the second page") { place().page == 2 }
         let page = place().page
         close()
         XCUIDevice.shared.press(.home)
         chooseInIconMenu(guide)
         wait("the book to open where it was left", 20) { paper.exists && place().page == page }
+        // The page is there for the machine a moment before it is there for the eye: the picture is of the latter.
+        RunLoop.current.run(until: Date().addingTimeInterval(2))
         snap("straight_in")
 
         // Once more with the app not running at all.
@@ -274,6 +326,7 @@ final class FlowTests: XCTestCase {
         chooseInIconMenu(guide, closed: true)
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20), "the app did not start")
         wait("the book to open from nothing", 40) { paper.exists && place().page == page }
+        RunLoop.current.run(until: Date().addingTimeInterval(2))
         snap("from_nothing")
     }
 
