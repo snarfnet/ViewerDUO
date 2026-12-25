@@ -43,6 +43,11 @@ def screen():
     return []
 
 
+def alive():
+    """The telephone still answers."""
+    return adb("get-state", timeout=15).strip() == "device" and "ok" in adb("shell", "echo", "ok", timeout=15)
+
+
 def said(node):
     """What a thing on the screen says of itself, for the lines of a failure."""
     if node is None:
@@ -50,20 +55,30 @@ def said(node):
     return " ".join(f'{key}="{node[key]}"' for key in ("class", "content-desc", "text", "checkable", "checked", "selected", "enabled", "bounds") if node.get(key))
 
 
+def box(node):
+    return tuple(map(int, re.findall(r"\d+", node["bounds"])))
+
+
 def switch(nodes, name):
-    """The switch of this name: of the things called so, the one that can be on or off."""
-    named = [n for n in nodes if n.get("content-desc") == name]
-    return next((n for n in named if n.get("checkable") == "true"), named[0] if named else None)
+    """The switch of this name: the thing that can be on or off and has the words that name it inside it. (The line
+    with the words is the switch; the screen is told the words and the switch one by one.)"""
+    for named in (n for n in nodes if name in (n.get("text"), n.get("content-desc"))):
+        x, y = centre(named)
+        around = [n for n in nodes if n.get("checkable") == "true" and box(n)[0] <= x <= box(n)[2] and box(n)[1] <= y <= box(n)[3]]
+        if around:
+            return around[0]
+    return None
 
 
 def looks_on(node):
-    """The switch as a reader sees it: lit in the colour of the desk's brass when on, dark when off. None if the
-    picture cannot be read here."""
+    """The switch as a reader sees it, at the right end of its line: lit in the colour of the desk's brass when on,
+    dark when off. None if the picture cannot be read here."""
     try:
         import io
         from PIL import Image
         picture = Image.open(io.BytesIO(adb("exec-out", "screencap", "-p", binary=True))).convert("RGB")
-        x1, y1, x2, y2 = map(int, re.findall(r"\d+", node["bounds"]))
+        x1, y1, x2, y2 = box(node)
+        x1 = max(x1, x2 - (y2 - y1))
         dots = picture.crop((x1, y1, x2, y2)).tobytes()
         lit = sum(1 for i in range(0, len(dots), 3) if dots[i] > 150 and dots[i] - dots[i + 2] > 70)
         return lit > len(dots) / 3 * 0.12
@@ -76,7 +91,7 @@ def hand_is(on, what):
     """The switch for the hand stands as it should: as the app tells it to those who cannot see, and as it looks."""
     nodes = screen()
     hand = switch(nodes, "手でめくる")
-    told = hand is not None and hand.get("checkable") == "true" and (hand.get("checked") == "true") == on
+    told = hand is not None and (hand.get("checked") == "true") == on
     check(told, what, said(hand))
     if hand is not None:
         seen = looks_on(hand)
@@ -322,8 +337,9 @@ def hand_over(folder, name, kind):
     if name not in adb("shell", "run-as", APP, "ls", "cache/handed"):
         adb("shell", f"cat /data/local/tmp/{name} | run-as {APP} sh -c 'cat > cache/handed/{name}'")
     print(f"      handed over: {adb('shell', 'run-as', APP, 'ls', '-l', f'cache/handed/{name}').strip() or 'the file could not be laid there'}", flush=True)
-    adb("shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", f"file:///data/data/{APP}/cache/handed/{name}", "-t", kind,
-        "-n", f"{APP}/.MainActivity", "--es", "lang", "ja")
+    began = adb("shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", f"file:///data/data/{APP}/cache/handed/{name}", "-t", kind,
+                "-n", f"{APP}/.MainActivity", "--es", "lang", "ja")
+    print("      " + " / ".join(l.strip() for l in began.splitlines() if l.strip())[:200], flush=True)
 
 
 def to_the_shelf():
@@ -345,7 +361,6 @@ def handed_over(w, h):
                        f"メロスは、村の牧人である。笛を吹き、羊と遊んで暮して来た。（その{n}）\r\n" for n in range(1, 15)))
     open(f"{folder}/hashire.txt", "wb").write(story.encode("cp932"))
     open(f"{folder}/two.pdf", "wb").write(tiny_pdf(2))
-    open(f"{folder}/nothing.bin", "wb").write(bytes(range(256)) * 8)
     comic = True
     try:
         from PIL import Image, ImageDraw
@@ -394,16 +409,71 @@ def handed_over(w, h):
         snap("walk_10_handed_pictures")
         to_the_shelf()
 
+
+def refused():
+    """A file that is no book: the app says so in words, and the words go away."""
+    import tempfile
+    folder = tempfile.mkdtemp()
+    open(f"{folder}/nothing.bin", "wb").write(bytes(range(256)) * 8)
+    if not check(to_the_shelf(), "at the shelf"):
+        return
     hand_over(folder, "nothing.bin", "application/octet-stream")
     time.sleep(4)
+    if not check(alive(), "the telephone still answers after a file that is no book was handed over"):
+        return
     nodes = screen()
     check(find(nodes, has="読めないファイルがありました") is not None, "a file that is no book is refused in words",
           "on the screen: " + " | ".join(n["text"] for n in nodes if n.get("text")))
-    snap("walk_11_refused")
+    snap("walk_14_refused")
     adb("shell", "input", "keyevent", "4")
     time.sleep(1.5)
     nodes = screen()
     check(find(nodes, text="Viewer DUO") is not None and find(nodes, has="読めないファイル") is None, "and the words go away at the back key, the shelf stays")
+
+
+def hold(node):
+    """A finger held still on the thing."""
+    x, y = centre(node)
+    adb("shell", "input", "swipe", str(x), str(y), str(x), str(y), "900")
+    time.sleep(1.2)
+
+
+def taken_down():
+    """A book is taken down from the shelf: held, asked about, kept at a no, gone at a yes, and still gone later."""
+    name = "走れメロス"
+    if not to_the_shelf():
+        return
+    nodes = screen()
+    book = find(nodes, desc=name)
+    if not check(book is not None, "the book that was handed over stands on the shelf"):
+        return
+    counted = re.search(r"(\d+)冊の本棚", " ".join(n.get("text", "") for n in nodes))
+    count = int(counted.group(1)) if counted else 0
+    hold(book)
+    if not check(alive(), "the telephone still answers with the shelf's question on the screen"):
+        return
+    nodes = screen()
+    check(find(nodes, has="本棚から下ろしますか") is not None, "held, the shelf asks whether to take it down",
+          "on the screen: " + " | ".join(n["text"] for n in nodes if n.get("text")))
+    snap("walk_12_take_down")
+    tap_on("the answer to keep it", text="やめる")
+    nodes = screen()
+    check(find(nodes, desc=name) is not None and find(nodes, has="本棚から下ろしますか") is None, "kept, it stays where it is")
+    book = find(nodes, desc=name)
+    if book is None:
+        return
+    hold(book)
+    if not tap_on("the answer to take it down", text="下ろす"):
+        return
+    nodes = screen()
+    words = " ".join(n.get("text", "") for n in nodes)
+    check(find(nodes, desc=name) is None and find(nodes, desc="Viewer DUO の使い方") is not None and f"{count - 1}冊の本棚" in words,
+          f"taken down, it is gone and the other {count - 1} stay", "on the shelf: " + ", ".join(n["content-desc"] for n in nodes if n.get("content-desc")) + " | " + words[:80])
+    if not check(start(), "the app starts once more"):
+        return
+    nodes = screen()
+    check(find(nodes, desc=name) is None and f"{count - 1}冊の本棚" in " ".join(n.get("text", "") for n in nodes), "and it is still gone after the app was closed")
+    snap("walk_13_shelf_after")
 
 
 def open_auto_panel(w, h):
@@ -466,8 +536,8 @@ def main():
     # The same without the hand: only the hand goes, the pages still turn.
     if not open_auto_panel(w, h):
         return
-    tap_on("the switch for the hand", desc="手でめくる")
-    hand_is(False, "the hand is switched off")
+    tap_on("the words beside the switch for the hand", text="手でめくる")
+    hand_is(False, "a tap on the words switches the hand off")
     snap("walk_4_no_hand")
     if not tap_on("the chip for five seconds", wait=0, text="5秒"):
         return
@@ -496,6 +566,8 @@ def main():
     snap("walk_7_kept")
 
     handed_over(w, h)
+    taken_down()
+    refused()
 
 
 try:

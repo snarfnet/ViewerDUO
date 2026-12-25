@@ -72,12 +72,24 @@ start --es lang en --es shot look --es book guide --ei page 2;   snap 18_look_en
 
 # Now as a reader: open a book, turn a page, let the pages turn themselves, with the hand and without.
 fresh
+# What the telephone says is written down here as it says it: if it stops answering, its last words are still known.
+SAID="$(mktemp)"
+adb logcat -c
+adb logcat -v time > "$SAID" 2>&1 &
+listener=$!
 python3 "$HERE/walk.py" "$OUT"
 walked=$?
+kill $listener 2> /dev/null
 
 python3 "$HERE/print_shots.py" "$OUT"
+# Nothing below may wait for a telephone that is gone: a walk that ended that way once held the whole run for 18 minutes.
+echo "---- the telephone: $(timeout 20 adb get-state 2>&1 | head -n 1); the emulator: $(pgrep -f qemu-system > /dev/null && echo running || echo gone) ----"
 echo "---- what the app wrote to the log, and how long each start took ----"
-adb logcat -d -s ViewerDUO:V AndroidRuntime:E | tail -n 120
-adb logcat -d | grep -E "Displayed $APP|ANR in $APP|Process $APP .*has died" | sed -E 's/^[0-9-]+ //' | tail -n 80
-if [ $walked -ne 0 ]; then echo "::error::The walk through the app failed"; fi
+grep -E " (V|D|I|W|E)/ViewerDUO|E/AndroidRuntime" "$SAID" | tail -n 120
+grep -E "Displayed $APP|ANR in $APP|Process $APP .*has died" "$SAID" | sed -E 's/^[0-9-]+ //' | tail -n 80
+if [ $walked -ne 0 ]; then
+  echo "---- the last the telephone said ----"
+  grep -vE "WindowManagerShell: +(Checking filter|try handler|Delegate animation)" "$SAID" | tail -n 220 | cut -c1-260
+  echo "::error::The walk through the app failed"
+fi
 exit $walked

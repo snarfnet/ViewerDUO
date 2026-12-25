@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -35,6 +36,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -235,16 +237,22 @@ fun Group(desk: Desk, title: String?, content: @Composable ColumnScope.() -> Uni
     }
 }
 
-/** A switch with what it does written beside it. */
+/**
+ * A switch with what it does written beside it. The whole line is the switch: a tap on the words turns it as well, and
+ * a reader who has the screen read out hears the words, what they mean and how the switch stands as one thing.
+ */
 @Composable
 fun Toggle(desk: Desk, title: String, hint: String? = null, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.clip(RoundedCornerShape(12.dp)).toggleable(checked, role = Role.Switch, onValueChange = onChange).heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Label(title, desk, 15)
             if (hint != null) Label(hint, desk, 12, 0.6f)
         }
         Switch(
-            checked, onChange, Modifier.semantics { contentDescription = title },
+            checked, null,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = desk.onAccent.color(), checkedTrackColor = desk.accentColor, uncheckedThumbColor = desk.inkColor.copy(alpha = 0.7f),
                 uncheckedTrackColor = desk.inkColor.copy(alpha = 0.12f), uncheckedBorderColor = desk.inkColor.copy(alpha = 0.3f),
