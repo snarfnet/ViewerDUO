@@ -29,15 +29,61 @@ def snap(name):
 
 
 def screen():
-    """Everything on the screen that says what it is: a list of nodes with their attributes."""
+    """Everything the app has on the screen that says what it is: a list of nodes with their attributes. What others
+    show is left out: the launcher writes the app's name under its picture, and that is not the app."""
     for attempt in range(3):
-        adb("shell", "uiautomator", "dump", "/sdcard/window.xml", timeout=25)
+        if "dumped" not in adb("shell", "uiautomator", "dump", "/sdcard/window.xml", timeout=25):
+            time.sleep(1)
+            continue
         text = adb("exec-out", "cat", "/sdcard/window.xml", timeout=25)
         try:
-            return [n.attrib for n in ET.fromstring(text).iter("node")]
+            return [n.attrib for n in ET.fromstring(text).iter("node") if n.get("package") == APP]
         except ET.ParseError:
             time.sleep(1)
     return []
+
+
+def said(node):
+    """What a thing on the screen says of itself, for the lines of a failure."""
+    if node is None:
+        return "not on the screen"
+    return " ".join(f'{key}="{node[key]}"' for key in ("class", "content-desc", "text", "checkable", "checked", "selected", "enabled", "bounds") if node.get(key))
+
+
+def switch(nodes, name):
+    """The switch of this name: of the things called so, the one that can be on or off."""
+    named = [n for n in nodes if n.get("content-desc") == name]
+    return next((n for n in named if n.get("checkable") == "true"), named[0] if named else None)
+
+
+def looks_on(node):
+    """The switch as a reader sees it: lit in the colour of the desk's brass when on, dark when off. None if the
+    picture cannot be read here."""
+    try:
+        import io
+        from PIL import Image
+        picture = Image.open(io.BytesIO(adb("exec-out", "screencap", "-p", binary=True))).convert("RGB")
+        x1, y1, x2, y2 = map(int, re.findall(r"\d+", node["bounds"]))
+        dots = picture.crop((x1, y1, x2, y2)).tobytes()
+        lit = sum(1 for i in range(0, len(dots), 3) if dots[i] > 150 and dots[i] - dots[i + 2] > 70)
+        return lit > len(dots) / 3 * 0.12
+    except Exception as problem:
+        print(f"      (the picture of the switch could not be read: {problem!r})")
+        return None
+
+
+def hand_is(on, what):
+    """The switch for the hand stands as it should: as the app tells it to those who cannot see, and as it looks."""
+    nodes = screen()
+    hand = switch(nodes, "手でめくる")
+    told = hand is not None and hand.get("checkable") == "true" and (hand.get("checked") == "true") == on
+    check(told, what, said(hand))
+    if hand is not None:
+        seen = looks_on(hand)
+        if seen is not None:
+            check(seen == on, "and it looks so: " + ("lit" if on else "dark"), "in the picture it is " + ("lit" if seen else "dark"))
+    if not told:
+        print("\n".join("      on the screen: " + said(n) for n in nodes if n.get("text") or n.get("content-desc") or n.get("checkable") == "true"), flush=True)
 
 
 def centre(node):
@@ -45,9 +91,11 @@ def centre(node):
     return (x1 + x2) // 2, (y1 + y2) // 2
 
 
-def find(nodes, text=None, desc=None, starts=None):
+def find(nodes, text=None, desc=None, starts=None, has=None):
     for n in nodes:
         if text is not None and n.get("text") == text:
+            return n
+        if has is not None and has in n.get("text", ""):
             return n
         if desc is not None and n.get("content-desc") == desc:
             return n
@@ -83,6 +131,20 @@ def page():
     return int(found.group(1)) if found else 0
 
 
+def opened(at_least=1, seconds=25):
+    """Waits until a book is open and has at least so many pages: the page it is at and how many it has, as the book
+    says itself; what was last seen if that never came, (0, 0) for no book at all."""
+    until = time.time() + seconds
+    seen = (0, 0)
+    while True:
+        node = find(screen(), starts="本のページ")
+        found = re.search(r"(\d+) / (\d+)", node["content-desc"]) if node else None
+        seen = (int(found.group(1)), int(found.group(2))) if found else (0, 0)
+        if seen[1] >= at_least or time.time() > until:
+            return seen
+        time.sleep(0.7)
+
+
 def wait_for_page(wanted, seconds):
     until = time.time() + seconds
     now = page()
@@ -92,11 +154,14 @@ def wait_for_page(wanted, seconds):
     return now
 
 
-def check(ok, what):
+def check(ok, what, seen=None):
+    """One thing that must be so. [seen]: what was found instead, written down if it is not so."""
     global checks
     checks += 1
     print(("ok    " if ok else "FAILED") + "  " + what, flush=True)
     if not ok:
+        if seen:
+            print("      seen: " + seen, flush=True)
         failed.append(what)
         snap(f"walk_failed_{len(failed)}")
     return ok
@@ -201,8 +266,11 @@ def start():
 
 def fresh():
     """A new reader's telephone, with nothing of the app left on it. The app is put away first and each step given a
-    moment: taken from under a running app and started again in the same breath, a start has stayed behind the
-    picture the system shows while an app comes up."""
+    moment. Taken from under an app that is in front, its data leaves a task behind that the system is still clearing
+    away; an app started in the same breath is killed with that task a tenth of a second later ("Destroy timeout of
+    remove-task, attempt to kill Task", "Killing <the new process>: remove task", "failed to attach"), and the system's
+    picture for a starting app stays on the screen for good. That is the system's doing, seen here one time in three,
+    and no reader takes an app's data away while it is in front."""
     adb("shell", "input", "keyevent", "KEYCODE_HOME")
     time.sleep(1)
     adb("shell", "am", "force-stop", APP)
@@ -227,17 +295,115 @@ def soak(times):
     check(missing == 0, f"started {times} times from cold, the app came {times - missing} times")
 
 
-def abrupt():
-    """Not what a reader does, and not held against the app: its data is taken from under it while it is in front and
-    it is started again in the same breath. Written down, with everything the system says, so that it is known."""
-    for i in range(3):
-        adb("shell", "pm", "clear", APP)
-        began = time.time()
-        lacks = launch(20)
-        print(f"      taken from under the app, start {i + 1}: {lacks or 'there'} after {time.time() - began:.1f}s", flush=True)
-        if lacks:
-            stuck(f"abrupt_{i + 1}")
-            return
+def tiny_pdf(count):
+    """A PDF of so many pages, each with its number in large letters and a blue block."""
+    objects = ["<< /Type /Catalog /Pages 2 0 R >>",
+               f"<< /Type /Pages /Kids [{' '.join(f'{3 + i * 2} 0 R' for i in range(count))}] /Count {count} >>"]
+    for i in range(count):
+        drawn = f"BT /F1 64 Tf 60 470 Td (Page {i + 1}) Tj ET\n0.2 0.4 0.7 rg 60 120 300 220 re f"
+        objects.append(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 420 595] /Contents {4 + i * 2} 0 R "
+                       "/Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> >>")
+        objects.append(f"<< /Length {len(drawn)} >>\nstream\n{drawn}\nendstream")
+    out, places = b"%PDF-1.4\n", []
+    for number, body in enumerate(objects, 1):
+        places.append(len(out))
+        out += f"{number} 0 obj\n{body}\nendobj\n".encode("latin-1")
+    table = len(out)
+    out += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode() + b"".join(f"{at:010d} 00000 n \n".encode() for at in places)
+    return out + f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{table}\n%%EOF\n".encode()
+
+
+def hand_over(folder, name, kind):
+    """Gives the app a file the way another app does: here is a file, show it. (The file is laid where the app can
+    read it; from a real app it comes with leave to read it.)"""
+    adb("push", f"{folder}/{name}", f"/data/local/tmp/{name}")
+    adb("shell", "run-as", APP, "mkdir", "-p", "cache/handed")
+    adb("shell", "run-as", APP, "cp", f"/data/local/tmp/{name}", f"cache/handed/{name}")
+    if name not in adb("shell", "run-as", APP, "ls", "cache/handed"):
+        adb("shell", f"cat /data/local/tmp/{name} | run-as {APP} sh -c 'cat > cache/handed/{name}'")
+    print(f"      handed over: {adb('shell', 'run-as', APP, 'ls', '-l', f'cache/handed/{name}').strip() or 'the file could not be laid there'}", flush=True)
+    adb("shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", f"file:///data/data/{APP}/cache/handed/{name}", "-t", kind,
+        "-n", f"{APP}/.MainActivity", "--es", "lang", "ja")
+
+
+def to_the_shelf():
+    for attempt in range(4):
+        if find(screen(), text="Viewer DUO") is not None:
+            return True
+        adb("shell", "input", "keyevent", "4")
+        time.sleep(1.5)
+    return False
+
+
+def handed_over(w, h):
+    """Files from elsewhere: a text as Aozora Bunko offers them, a PDF, pictures in an archive, and one that is no book."""
+    import io, tempfile, zipfile
+    folder = tempfile.mkdtemp()
+    rule = "-" * 55
+    story = (f"走れメロス\r\n太宰治\r\n\r\n{rule}\r\n【テキスト中に現れる記号について】\r\n\r\n《》：ルビ\r\n（例）邪智暴虐《じゃちぼうぎゃく》\r\n{rule}\r\n\r\n"
+             + "".join("　メロスは激怒した。必ず、かの邪智暴虐《じゃちぼうぎゃく》の王を除かなければならぬと決意した。メロスには政治がわからぬ。"
+                       f"メロスは、村の牧人である。笛を吹き、羊と遊んで暮して来た。（その{n}）\r\n" for n in range(1, 15)))
+    open(f"{folder}/hashire.txt", "wb").write(story.encode("cp932"))
+    open(f"{folder}/two.pdf", "wb").write(tiny_pdf(2))
+    open(f"{folder}/nothing.bin", "wb").write(bytes(range(256)) * 8)
+    comic = True
+    try:
+        from PIL import Image, ImageDraw
+        with zipfile.ZipFile(f"{folder}/three.cbz", "w") as archive:
+            for n in range(1, 4):
+                picture = Image.new("RGB", (800, 1200), (250, 246, 236))
+                pen = ImageDraw.Draw(picture)
+                pen.rectangle([60, 60, 740, 1140], outline=(40, 30, 20), width=8)
+                pen.ellipse([250, 400, 550, 700], fill=(200 - 50 * n, 90, 60 * n))
+                pen.rectangle([100, 100, 100 + 90 * n, 190], fill=(40, 30, 20))
+                held = io.BytesIO()
+                picture.save(held, "PNG")
+                archive.writestr(f"{n:03d}.png", held.getvalue())
+    except ImportError:
+        comic = False
+        print("      (no pictures can be made here: the archive of pictures is not tried)")
+
+    if not check(to_the_shelf(), "back at the shelf"):
+        return
+    hand_over(folder, "hashire.txt", "text/plain")
+    at, count = opened(at_least=2)
+    check(at == 1 and count >= 2, "a text in Shift_JIS, handed over by another app, opens at its first page", f"page {at} of {count}")
+    time.sleep(1.5)
+    snap("walk_8_handed_text")
+    tap(int(w * 0.06), h // 2)
+    check(wait_for_page(2, 8) == 2, "it is read from right to left: a tap on the left edge turns to page 2")
+    time.sleep(1.5)
+    snap("walk_8_handed_text_2")
+    to_the_shelf()
+    nodes = screen()
+    check(find(nodes, desc="走れメロス") is not None, "it stands on the shelf under the name in its first line",
+          "on the shelf: " + ", ".join(n["content-desc"] for n in nodes if n.get("content-desc")))
+
+    hand_over(folder, "two.pdf", "application/pdf")
+    at, count = opened()
+    check((at, count) == (1, 2), "a PDF of two pages opens with two pages", f"page {at} of {count}")
+    time.sleep(1.5)
+    snap("walk_9_handed_pdf")
+    to_the_shelf()
+
+    if comic:
+        hand_over(folder, "three.cbz", "application/x-cbz")
+        at, count = opened()
+        check((at, count) == (1, 3), "an archive of three pictures opens with three pages", f"page {at} of {count}")
+        time.sleep(1.5)
+        snap("walk_10_handed_pictures")
+        to_the_shelf()
+
+    hand_over(folder, "nothing.bin", "application/octet-stream")
+    time.sleep(4)
+    nodes = screen()
+    check(find(nodes, has="読めないファイルがありました") is not None, "a file that is no book is refused in words",
+          "on the screen: " + " | ".join(n["text"] for n in nodes if n.get("text")))
+    snap("walk_11_refused")
+    adb("shell", "input", "keyevent", "4")
+    time.sleep(1.5)
+    nodes = screen()
+    check(find(nodes, text="Viewer DUO") is not None and find(nodes, has="読めないファイル") is None, "and the words go away at the back key, the shelf stays")
 
 
 def open_auto_panel(w, h):
@@ -282,8 +448,7 @@ def main():
     snap("walk_2_pace")
 
     # Five seconds a page, with the hand.
-    hand = find(screen(), desc="手でめくる")
-    check(hand is not None and hand.get("checked") == "true", "the hand is on to begin with")
+    hand_is(True, "the hand is on to begin with")
     if not tap_on("the chip for five seconds", wait=0, text="5秒"):
         return
     began = time.time()
@@ -302,8 +467,7 @@ def main():
     if not open_auto_panel(w, h):
         return
     tap_on("the switch for the hand", desc="手でめくる")
-    hand = find(screen(), desc="手でめくる")
-    check(hand is not None and hand.get("checked") == "false", "the hand is switched off")
+    hand_is(False, "the hand is switched off")
     snap("walk_4_no_hand")
     if not tap_on("the chip for five seconds", wait=0, text="5秒"):
         return
@@ -327,21 +491,16 @@ def main():
     check(page() == last, f"after closing the app the book opens at page {last} again")
     if not open_auto_panel(w, h):
         return
-    nodes = screen()
-    check(find(nodes, text="5秒ごと") is not None, "the pace of five seconds was kept")
-    hand = find(nodes, desc="手でめくる")
-    check(hand is not None and hand.get("checked") == "false", "and so was the hand switched off")
+    check(find(screen(), text="5秒ごと") is not None, "the pace of five seconds was kept")
+    hand_is(False, "and so was the hand switched off")
     snap("walk_7_kept")
+
+    handed_over(w, h)
 
 
 try:
     main()
 except Exception as problem:
     check(False, f"the walk went through without an error ({problem!r})")
-try:
-    # Last, when everything a reader does has been walked through.
-    abrupt()
-except Exception as problem:
-    print(f"      (the rough treatment ended with {problem!r})")
 print(f"WALK: {checks} checks, {len(failed)} failed")
 sys.exit(1 if failed else 0)
