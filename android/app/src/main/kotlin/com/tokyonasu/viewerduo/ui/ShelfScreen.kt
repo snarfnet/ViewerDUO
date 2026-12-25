@@ -109,54 +109,72 @@ private fun clothOf(book: Book): Cloth = when (book.id) {
     else -> CLOTHS[2 + abs(book.id.hashCode() % (CLOTHS.size - 2))]
 }
 
-private fun isJapanese(s: String) = s.any { it in '\u3040'..'\u30ff' || it in '\u4e00'..'\u9fff' }
+/** A name wholly in kana and kanji stands in a column on its cover, as on a Japanese book. Any other lies across. */
+private fun standsInColumn(name: String): Boolean {
+    val letters = name.filter { !it.isWhitespace() }
+    return letters.isNotEmpty() && letters.length <= 12 && letters.all { it.code >= 0x2E80 }
+}
 
 /** Marks that lie down in a column. */
 private const val LYING = "ー―—…‥〜～（）「」『』【】〈〉《》-–"
 
-/** A book in cloth, with its name on a paper label: in a column for a Japanese name, across for any other. */
+/**
+ * A book in cloth, with its name on a paper label: in a column for a Japanese name, across for any other. Everything
+ * on it is measured in hundredths of the cover's width, so that a small cover is a large one seen from further away.
+ */
 @Composable
 fun Cover(book: Book, modifier: Modifier = Modifier) {
     val cloth = clothOf(book)
     val shape = RoundedCornerShape(topStart = 2.dp, bottomStart = 2.dp, topEnd = 5.dp, bottomEnd = 5.dp)
-    Box(
-        modifier.aspectRatio(0.69f).shadow(7.dp, shape).clip(shape)
+    BoxWithConstraints(
+        modifier.aspectRatio(COVER).shadow(7.dp, shape).clip(shape)
             .background(Brush.horizontalGradient(listOf(cloth.dark, cloth.base, cloth.base, cloth.light))),
     ) {
+        val u = maxWidth / 100
+        val density = LocalDensity.current
+        fun size(hundredths: Float) = with(density) { (u * hundredths).toSp() }
         // Where the board is hinged to the spine.
-        Box(Modifier.fillMaxHeight().width(7.dp).background(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.30f), Color.Black.copy(alpha = 0.04f)))))
-        Box(Modifier.fillMaxSize().padding(start = 11.dp, end = 5.dp, top = 5.dp, bottom = 5.dp).border(0.6.dp, Color(0xFFE9D9A8).copy(alpha = 0.55f), RoundedCornerShape(2.dp)))
+        Box(Modifier.fillMaxHeight().width(u * 7).background(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.30f), Color.Black.copy(alpha = 0.04f)))))
+        Box(Modifier.fillMaxSize().padding(start = u * 11, end = u * 5, top = u * 5, bottom = u * 5).border(0.6.dp, GILT.copy(alpha = 0.55f), RoundedCornerShape(2.dp)))
         val paper = Color(0xFFF7F0DF)
         val ink = Color(0xFF2A2018)
-        if (isJapanese(book.title)) {
-            val letters = book.title.filter { !it.isWhitespace() }.take(11)
+        if (standsInColumn(book.title)) {
+            val letters = book.title.filter { !it.isWhitespace() }
+            // The label may be as tall as two thirds of the cover; long names are set smaller to fit.
+            val letter = min(13.5f, (100 / COVER * 0.66f - 10) / (letters.length * 1.14f))
             Column(
-                Modifier.align(Alignment.TopCenter).padding(top = 14.dp, start = 6.dp).clip(RoundedCornerShape(1.5.dp)).background(paper).padding(horizontal = 5.dp, vertical = 6.dp),
+                Modifier.align(Alignment.TopCenter).padding(top = u * 13, start = u * 6).clip(RoundedCornerShape(1.5.dp)).background(paper)
+                    .padding(horizontal = u * 4.5f, vertical = u * 5),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                val size = if (letters.length > 8) 10.5f else 12.5f
                 for (c in letters) {
                     Text(
-                        c.toString(), Modifier.height((size * 1.16f).dp).rotate(if (c in LYING) 90f else 0f), color = ink, fontSize = size.sp,
-                        fontFamily = FontFamily.Serif, fontWeight = FontWeight.SemiBold, lineHeight = (size * 1.16f).sp,
+                        c.toString(), Modifier.height(u * (letter * 1.14f)).rotate(if (c in LYING) 90f else 0f), color = ink, fontSize = size(letter),
+                        fontFamily = FontFamily.Serif, fontWeight = FontWeight.SemiBold, lineHeight = size(letter * 1.14f),
                     )
                 }
             }
         } else {
             Text(
-                book.title, Modifier.align(Alignment.TopCenter).padding(top = 18.dp, start = 14.dp, end = 8.dp).clip(RoundedCornerShape(1.5.dp)).background(paper).padding(horizontal = 5.dp, vertical = 6.dp),
-                color = ink, fontSize = 11.5.sp, fontFamily = FontFamily.Serif, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, lineHeight = 14.sp,
-                maxLines = 4, overflow = TextOverflow.Ellipsis,
+                book.title,
+                Modifier.align(Alignment.TopCenter).padding(top = u * 17, start = u * 15, end = u * 9).clip(RoundedCornerShape(1.5.dp)).background(paper)
+                    .padding(horizontal = u * 5, vertical = u * 6),
+                color = ink, fontSize = size(if (book.title.length > 28) 9.5f else 11f), fontFamily = FontFamily.Serif, fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center, lineHeight = size(if (book.title.length > 28) 12.5f else 14.5f), maxLines = 5, overflow = TextOverflow.Ellipsis,
             )
         }
         if (book.author.isNotEmpty()) {
             Text(
-                book.author, Modifier.align(Alignment.BottomCenter).padding(bottom = 9.dp, start = 12.dp, end = 6.dp), color = Color(0xFFE9D9A8).copy(alpha = 0.9f),
-                fontSize = 8.5.sp, fontFamily = FontFamily.Serif, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                book.author, Modifier.align(Alignment.BottomCenter).padding(bottom = u * 9, start = u * 13, end = u * 7), color = GILT.copy(alpha = 0.92f),
+                fontSize = size(8.5f), fontFamily = FontFamily.Serif, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
     }
 }
+
+/** A cover's width for a height of one. */
+private const val COVER = 0.69f
+private val GILT = Color(0xFFE9D9A8)
 
 private fun kindName(book: Book): String = when (book.bookKind) {
     BookKind.TEXT -> "TEXT"

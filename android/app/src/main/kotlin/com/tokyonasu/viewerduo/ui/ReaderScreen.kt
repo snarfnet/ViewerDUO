@@ -22,13 +22,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -41,7 +40,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -226,20 +224,15 @@ fun ReaderScreen(
                 ) {
                     val last = (count - 1).coerceAtLeast(1)
                     val shown = scrub?.roundToInt() ?: page
-                    Slider(
-                        value = (scrub ?: page.toFloat()).coerceIn(0f, last.toFloat()),
-                        onValueChange = { scrub = it },
-                        onValueChangeFinished = {
+                    Track(
+                        desk, L10n.t("ページ", "Page"), (scrub ?: page.toFloat()).coerceIn(0f, last.toFloat()), 0f..last.toFloat(), Modifier.fillMaxWidth(),
+                        // A book read from right to left also runs from right to left here.
+                        mirrored = look.style.vertical && live.bookKind == BookKind.TEXT || look.rtl && live.bookKind != BookKind.TEXT,
+                        enabled = count > 1, onChange = { scrub = it },
+                        onDone = {
                             scrub?.let { view?.jump(it.roundToInt()) }
                             scrub = null
                         },
-                        valueRange = 0f..last.toFloat(), enabled = count > 1,
-                        // A book read from right to left also runs from right to left here.
-                        modifier = Modifier.fillMaxWidth().height(40.dp).graphicsLayer { scaleX = if (look.style.vertical || look.rtl) -1f else 1f }
-                            .semantics { contentDescription = L10n.t("ページ", "Page") },
-                        colors = SliderDefaults.colors(
-                            thumbColor = desk.accentColor, activeTrackColor = desk.accentColor, inactiveTrackColor = desk.inkColor.copy(alpha = 0.18f),
-                        ),
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Label(if (count > 0) "${shown + 1} / $count" else "…", desk, 13, 0.85f, FontWeight.Medium, Modifier.weight(1f))
@@ -382,20 +375,19 @@ private fun LookPanel(desk: Desk, prefs: Prefs, book: Book, library: Library) {
     Group(desk, L10n.t("机", "Desk")) { Row(Modifier.horizontalScroll(rememberScrollState())) { DeskChoice(desk, prefs) } }
 }
 
-/** A slider that sets the pages anew only when the finger lets go: a long book is not set thirty times a second. */
+/** A track that sets the pages anew only when the finger lets go: a long book is not set thirty times a second. */
 @Composable
 private fun Dial(desk: Desk, title: String, value: Double, range: ClosedFloatingPointRange<Double>, set: (Double) -> Unit) {
     var moving by remember { mutableStateOf<Float?>(null) }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Label(title, desk, 15, modifier = Modifier.widthIn(min = 84.dp))
-        Slider(
-            value = moving ?: value.toFloat(), onValueChange = { moving = it },
-            onValueChangeFinished = {
+        Label(title, desk, 15, modifier = Modifier.width(108.dp), lines = 1)
+        Track(
+            desk, title, moving ?: value.toFloat(), range.start.toFloat()..range.endInclusive.toFloat(), Modifier.weight(1f),
+            onChange = { moving = it },
+            onDone = {
                 moving?.let { set((it * 20).roundToInt() / 20.0) }
                 moving = null
             },
-            valueRange = range.start.toFloat()..range.endInclusive.toFloat(), modifier = Modifier.weight(1f).height(40.dp).semantics { contentDescription = title },
-            colors = SliderDefaults.colors(thumbColor = desk.accentColor, activeTrackColor = desk.accentColor, inactiveTrackColor = desk.inkColor.copy(alpha = 0.18f)),
         )
     }
 }

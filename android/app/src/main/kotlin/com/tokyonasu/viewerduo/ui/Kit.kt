@@ -12,6 +12,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -55,11 +56,14 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -82,6 +86,9 @@ val Desk.glass: Color
         fun mix(a: Double, b: Double) = (a * 0.62 + b * 0.38).toFloat()
         return Color(mix(base.r, highlight.r), mix(base.g, highlight.g), mix(base.b, highlight.b), 0.95f)
     }
+
+/** A sheet of choices lies over the page and lets nothing of it through: letters behind letters cannot be read. */
+val Desk.sheet: Color get() = glass.copy(alpha = 1f)
 
 /** The small pictures on buttons. Drawn here rather than borrowed, so that they are all of one hand. */
 enum class Glyph { BACK, LIST, TIMER, PLUS, MINUS, PLAY, PAUSE, STOP, CLOSE, TRASH, INFO }
@@ -265,7 +272,7 @@ fun BoxScope.Sheet(desk: Desk, visible: Boolean, onClose: () -> Unit, content: @
                 verticalArrangement = Arrangement.Bottom,
             ) {
                 Column(
-                    Modifier.clip(RoundedCornerShape(28.dp)).background(desk.glass).border(0.6.dp, desk.inkColor.copy(alpha = 0.12f), RoundedCornerShape(28.dp))
+                    Modifier.clip(RoundedCornerShape(28.dp)).background(desk.sheet).border(0.6.dp, desk.inkColor.copy(alpha = 0.12f), RoundedCornerShape(28.dp))
                         // Taps on the sheet itself are the sheet's own.
                         .clickable(remember { MutableInteractionSource() }, null) {}
                         .verticalScroll(rememberScrollState()).padding(16.dp),
@@ -275,6 +282,73 @@ fun BoxScope.Sheet(desk: Desk, visible: Boolean, onClose: () -> Unit, content: @
                     content()
                 }
             }
+        }
+    }
+}
+
+/**
+ * A thin track with a round knob: for the place in the book and for the measures of a page. [onChange] while the
+ * finger moves, [onDone] when it lets go. [mirrored]: the track begins at the right, as a book read from right to
+ * left does.
+ */
+@Composable
+fun Track(
+    desk: Desk, label: String, value: Float, range: ClosedFloatingPointRange<Float>, modifier: Modifier = Modifier, mirrored: Boolean = false,
+    enabled: Boolean = true, onChange: (Float) -> Unit, onDone: () -> Unit,
+) {
+    val change = rememberUpdatedState(onChange)
+    val done = rememberUpdatedState(onDone)
+    val limits = rememberUpdatedState(range)
+    val turned = rememberUpdatedState(mirrored)
+    val span = (range.endInclusive - range.start).takeIf { it > 0f } ?: 1f
+    val part = ((value - range.start) / span).coerceIn(0f, 1f)
+    Canvas(
+        modifier.height(40.dp)
+            .semantics {
+                contentDescription = label
+                progressBarRangeInfo = ProgressBarRangeInfo(value, range)
+                if (enabled) {
+                    setProgress { wanted ->
+                        change.value(wanted.coerceIn(range))
+                        done.value()
+                        true
+                    }
+                }
+            }
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                val inset = 11.dp.toPx()
+                fun at(x: Float): Float {
+                    val r = limits.value
+                    var t = ((x - inset) / (size.width - inset * 2).coerceAtLeast(1f)).coerceIn(0f, 1f)
+                    if (turned.value) t = 1f - t
+                    return r.start + (r.endInclusive - r.start) * t
+                }
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    down.consume()
+                    change.value(at(down.position.x))
+                    // The finger keeps the track: the sheet beneath does not scroll away with it.
+                    drag(down.id) {
+                        it.consume()
+                        change.value(at(it.position.x))
+                    }
+                    done.value()
+                }
+            },
+    ) {
+        val inset = 11.dp.toPx()
+        val y = size.height / 2
+        val left = inset
+        val right = size.width - inset
+        val knob = if (mirrored) right - (right - left) * part else left + (right - left) * part
+        val faint = desk.inkColor.copy(alpha = if (enabled) 0.20f else 0.10f)
+        drawLine(faint, Offset(left, y), Offset(right, y), 3.dp.toPx(), StrokeCap.Round)
+        if (enabled) {
+            drawLine(desk.accentColor, Offset(if (mirrored) right else left, y), Offset(knob, y), 3.dp.toPx(), StrokeCap.Round)
+            drawCircle(Color.Black.copy(alpha = 0.22f), 10.dp.toPx(), Offset(knob, y + 1.dp.toPx()))
+            drawCircle(desk.accentColor, 9.dp.toPx(), Offset(knob, y))
+            drawCircle(desk.onAccent.color(0.28f), 3.dp.toPx(), Offset(knob, y))
         }
     }
 }
