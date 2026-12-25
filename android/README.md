@@ -56,7 +56,7 @@ After the iPhone app's page turning or reading of texts was changed on purpose, 
 
 `.github/workflows/android.yml` runs for `dev/**` branches when something under `android/` changes. It tests `core`,
 builds the app, keeps the APK as the artifact **ViewerDUO-android-debug**, takes pictures in an emulator and walks
-through the app as a reader would (`scripts/walk.py`). The walk has three parts:
+through the app as a reader would (`scripts/walk.py`). The walk has four parts:
 
 - `start`: the app from cold, twelve times, three of them on a new reader's telephone;
 - `reading`: the settings at the shelf with no book open (the sample of a page printed on the paper chosen, a choice
@@ -68,7 +68,12 @@ through the app as a reader would (`scripts/walk.py`). The walk has three parts:
   system has put the app away;
 - `files`: books handed over by another app (a text in Shift_JIS, a PDF, the same PDF a second time, pictures in a
   CBZ, pictures in a ZIP whose names are in Shift_JIS, photographs that a camera stored lying on their side or upside
-  down), one of them taken down from the shelf again, and a file that is no book.
+  down), one of them taken down from the shelf again, and a file that is no book;
+- `update`: the build just made is put on over the app under the public link, as a reader does who fetches a newer
+  build. The shelf with a book of the reader's own, the place in a book and the letters chosen must still be there,
+  and the word about the app must name the new build. A build that cannot read what the one before it wrote down
+  fails here, before it reaches anybody's telephone. The part is left out while the link is closed, and while the app
+  under it is signed with another key.
 
 `scripts/ci_emulator.sh` runs all of it. No emulator is used for long: every part begins in a newly started emulator
 (the same telephone, the app still on it), and a part during which the emulator stops answering is walked once more:
@@ -105,7 +110,8 @@ CI の APK は試作版専用の鍵 `preview.keystore` で署名されていま�
 リポジトリに置いてあり、どのビルドも同じ鍵なので、新しい版は前の版の上にそのまま入り、本棚も残ります。入っている版は
 本棚の「このアプリについて」で分かります（`0.1` と、CI がビルドしたコミット）。そこにバージョンが出ない版は、CI が
 実行のたびに作っていた別々の鍵で署名されているので、一度だけアンインストールが必要です。CI はビルドのたびに、APK が
-この鍵で署名されているかを確かめます（`scripts/signer.py`。鍵の証明書の SHA-256 はワークフローにあります）。この鍵は
+この鍵で署名されているかを確かめます（`scripts/signer.py`。鍵の証明書の SHA-256 はワークフローにあります）。さらに、
+公開リンクにある版の上に新しいビルドを入れて、本棚・読みかけの位置・設定が残ることも毎回確かめます（walk の `update`）。この鍵は
 公開されていて誰でも署名に使えるので、APK の出どころを保証するものではありません。APK はこのリポジトリの公開リンクから
 だけ入れてください。Play ストア用の署名や提出は何も行いません。ストア用の鍵は決してリポジトリに置かないでください。
 

@@ -4,7 +4,7 @@
 # into the log, between "IMG-BEGIN name" and "IMG-END", as the iPhone app's scripts do it. Nothing here leaves the
 # machine.
 #
-# usage: ci_emulator.sh [pictures] [start] [reading] [files]     (nothing: all four, in this order)
+# usage: ci_emulator.sh [pictures] [start] [reading] [files] [update]     (nothing: all five, in this order)
 #
 # No emulator is trusted to live. On these machines the emulator itself, with the whole telephone in it, fell over in
 # the middle of a walk again and again, without a word. What the machine kept of it said why (post_mortem below): the
@@ -34,7 +34,7 @@ OPTIONS="${EMULATOR_OPTIONS:--no-snapshot-save -no-window -gpu swiftshader_indir
 # The other way an emulator can draw without a graphics chip: OpenGL done by ANGLE on SwiftShader's newer program.
 OTHER_GPU=swangle_indirect
 OTHER_WAY="${OPTIONS/swiftshader_indirect/$OTHER_GPU}"
-PARTS="${*:-pictures start reading files}"
+PARTS="${*:-pictures start reading files update}"
 mkdir -p "$OUT"
 # Nothing asked of the telephone here takes a minute, and nothing may wait for ever for one that has stopped answering.
 ADB="$(command -v adb)"
@@ -365,6 +365,34 @@ walk() {
   esac
 }
 
+# The build just made is put on over the app readers have, the one under the public link, and what was theirs must
+# still be there (walk.py, the part "update"). Only if there is such an app, and only if both are signed with the same
+# key: over an app signed with another key nothing can be put at all, which is known and said on the page of the link.
+PUBLISHED="${RUNNER_TEMP:-/tmp}/ViewerDUO-published.apk"
+update() {
+  local repo="${GITHUB_REPOSITORY:-snarfnet/ViewerDUO}" theirs ours why
+  rm -f "$PUBLISHED"
+  if ! why=$(curl -sSfL --retry 2 --max-time 240 -o "$PUBLISHED" "https://github.com/$repo/releases/download/android-preview/ViewerDUO-android.apk" 2>&1); then
+    # A link that is closed answers 404; anything else is worth a word.
+    case "$why" in *404*) ;; *) echo "::warning::The app under the public link could not be fetched (${why:0:200}): putting the new build over it was not tried" ;; esac
+    echo "---- update: no app under the public link (${why:0:200}); the part is left out ----"
+    echo "update: left out (no app under the public link)" >> "$OUT/walk.result"
+    return
+  fi
+  theirs=$(python3 "$HERE/signer.py" "$PUBLISHED" | sed -n 's/.*SHA-256 //p')
+  ours=$(python3 "$HERE/signer.py" "$APK" | sed -n 's/.*SHA-256 //p')
+  if [ -z "$theirs" ] || [ "$theirs" != "$ours" ]; then
+    echo "::warning::The app under the public link is signed with another key (${theirs:-none that can be read}) than the build just made (${ours:-none that can be read}): nothing goes on over it, and readers have to take it off first."
+    echo "update: left out (the app under the public link is signed with another key)" >> "$OUT/walk.result"
+    return
+  fi
+  echo "---- update: the app under the public link ($(wc -c < "$PUBLISHED") bytes) and the build just made are signed with the same key ----"
+  export PUBLISHED_APK="$PUBLISHED" NEW_APK="$APK"
+  walk update
+  # Whatever became of that part: what stays on the telephone is the build just made.
+  adb install -r "$APK" > /dev/null 2>&1
+}
+
 adb install -r "$APK" || { echo "::error::The app could not be installed"; exit 1; }
 # The first time an app fills the screen the system explains how to leave it: not in our pictures.
 adb shell settings put secure immersive_mode_confirmations confirmed
@@ -382,6 +410,7 @@ for part in $PARTS; do
   case "$part" in
     pictures) take_pictures ;;
     start | reading | files) walk "$part" ;;
+    update) update ;;
     *) echo "::error::No such part: $part"; wrong=$((wrong + 1)) ;;
   esac
 done

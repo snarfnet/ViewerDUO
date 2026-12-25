@@ -99,7 +99,7 @@ jobs:
           # The hand that turns the pages is movement: it stays away where animations are switched off.
           disable-animations: false
           emulator-options: ${{ env.EMULATOR_OPTIONS }}
-          script: bash android/scripts/ci_emulator.sh pictures start reading files
+          script: bash android/scripts/ci_emulator.sh pictures start reading files update
 
       - uses: actions/upload-artifact@v4
         if: always()

@@ -1,14 +1,16 @@
 """Uses the app in the emulator as a reader would, and says what did not go as it should.
 
-The walk has three parts, each of which begins on a new reader's telephone and can be walked by itself:
+The walk has four parts, each of which begins on a new reader's telephone and can be walked by itself:
   start    the app from cold, again and again: it must come every time
   reading  the settings at the shelf, with no book open; then the guide from a new shelf: pages turned by a tap and by
            a finger drawn across them, the time a page stays, pages that turn themselves with the hand and without
            it, place and choices kept after the app was closed
   files    books handed over by another app (a text in Shift_JIS, a PDF, pictures in archives), one of them taken
            down from the shelf again, and a file that is no book
+  update   the build just made is put on over the one readers have (PUBLISHED_APK and NEW_APK say where the two
+           are): the shelf with a book of the reader's own, the place in a book and the choices must still be there
 
-usage: walk.py <folder for pictures> [part ...]      (no part: all of them)
+usage: walk.py <folder for pictures> [part ...]      (no part: the first three)
 exit code 1 if anything failed; 2 if the telephone stopped answering; 4 if something did not work while a notice of
 the telephone itself lay over the app (its home screen not answering, say). Neither says anything about the app: the
 part is broken off there, and whoever called has to walk it again on a telephone that is fit for it.
@@ -1048,6 +1050,114 @@ def files(w, h):
     refused()
 
 
+def put_on(apk, over):
+    """Puts an app on the telephone, over the one that is there or where there is none: "" if it went on, else what
+    the telephone said to it."""
+    try:
+        done = subprocess.run(["adb", "install", *(["-r"] if over else []), apk], capture_output=True, timeout=240)
+    except subprocess.TimeoutExpired:
+        if not answers():
+            raise Gone("no answer to: adb install")
+        return "no answer within 240 s"
+    words = (done.stdout + done.stderr).decode("utf-8", "replace")
+    if "Success" in words:
+        return ""
+    if not answers():
+        raise Gone("adb install: " + words.strip()[:160])
+    return " / ".join(l.strip() for l in words.splitlines() if l.strip())[-300:] or "nothing"
+
+
+def build_named():
+    """Which build the app says it is, in the word about the app; "" if it does not say."""
+    if not tap_on("the button for the word about the app", desc="このアプリについて"):
+        return ""
+    node = find(screen(), has="バージョン")
+    key("4")
+    time.sleep(1.5)
+    return node["text"] if node else ""
+
+
+def update(w, h):
+    """A newer build is put on over the one readers have, as a reader does who fetches it from the public link. What
+    was theirs must still be there: the shelf with a book of their own on it, the place in a book, what they chose.
+    That is the whole point of signing every build with one key, and a build that cannot read what the one before it
+    wrote down would take it away from them all the same."""
+    import os, tempfile
+    theirs, ours = os.environ.get("PUBLISHED_APK", ""), os.environ.get("NEW_APK", "")
+    if not check(os.path.isfile(theirs) and os.path.isfile(ours), "both apps are at hand: the one readers have and the one just built", f"{theirs!r}, {ours!r}"):
+        return
+    adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    adb("shell", "am", "force-stop", APP)
+    adb("uninstall", APP)
+    answer = put_on(theirs, over=False)
+    if not check(answer == "", "the app readers have goes on a telephone that has none", answer):
+        return
+    if not check(start(), "it starts"):
+        return
+    check(find(screen(), desc="Viewer DUO の使い方") is not None, "its shelf has the guide on it")
+    was = build_named()
+    print(f"      the app readers have says: {was or 'nothing about its build'}", flush=True)
+
+    # A choice of the reader's. Made first: larger letters give the book other pages.
+    if tap_on("the button for the settings, at the shelf", desc="設定"):
+        tap_on("larger letters", desc="文字を大きく")
+        check(find(screen(), text="18") is not None, "larger letters are chosen: 18")
+        key("4")
+        time.sleep(1.5)
+    # A book of the reader's own. Nothing in it names it, so it goes by the name of its file.
+    folder = tempfile.mkdtemp()
+    own = "".join(f"　これは読む人が自分で入れた本の第{n}段落です。新しい版を入れたあとも、この本は本棚に残っていなければなりません。\r\n" for n in range(1, 40))
+    open(f"{folder}/mybook.txt", "wb").write(own.encode("cp932"))
+    hand_over(folder, "mybook.txt", "text/plain")
+    at, count = opened(at_least=2)
+    check(count >= 2, "a text of the reader's own opens in it", f"page {at} of {count}")
+    to_the_shelf()
+    nodes = screen()
+    check(find(nodes, desc="mybook") is not None, "and stands on the shelf", "on the shelf: " + ", ".join(n["content-desc"] for n in nodes if n.get("content-desc")))
+    # The guide, read as far as its third page.
+    if not tap_on("the guide", wait=7, desc="Viewer DUO の使い方"):
+        return
+    for wanted in (2, 3):
+        tap(int(w * 0.94), h // 2)
+        wait_for_page(wanted, 12)
+    left_at = page()
+    check(left_at == 3, "the guide is read as far as page 3", f"page {left_at}")
+    to_the_shelf()
+    books = books_on_the_shelf()
+    snap("walk_15_before_the_update")
+
+    # The reader leaves the app, fetches the newer build and lets the telephone put it on.
+    adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    time.sleep(2)
+    answer = put_on(ours, over=True)
+    if not check(answer == "", "the build just made goes on over it", answer):
+        return
+    if not check(start(), "and starts"):
+        return
+    now = build_named()
+    made = os.environ.get("GITHUB_SHA", "")[:7]
+    check(now != "" and made in now, "the word about the app names the build just made", f"before: {was or 'nothing'}; now: {now or 'nothing'}; made: {made or 'not said'}")
+    nodes = screen()
+    check(books >= 3 and books_on_the_shelf() == books, "the shelf has as many books as before", f"before: {books}, now: {books_on_the_shelf()}")
+    check(find(nodes, desc="mybook") is not None, "the reader's own book still stands on it",
+          "on the shelf: " + ", ".join(n["content-desc"] for n in nodes if n.get("content-desc")))
+    snap("walk_15_after_the_update")
+    if tap_on("the button for the settings, at the shelf", desc="設定"):
+        check(find(screen(), text="18") is not None, "the letters chosen are still chosen: 18")
+        key("4")
+        time.sleep(1.5)
+    # The place in the book: the page it was left at, or the one beside it should the newer build set a line otherwise.
+    if tap_on("the card to go on reading", wait=7, text="続きから読む"):
+        at, count = opened(at_least=3)
+        check(abs(at - left_at) <= 1 and at > 1, f"the guide opens where it was left, at page {left_at}", f"page {at} of {count}")
+        snap("walk_15_the_place_kept")
+        to_the_shelf()
+    if tap_on("the reader's own book", wait=7, desc="mybook"):
+        at, count = opened(at_least=2)
+        check(count >= 2, "and the reader's own book opens", f"page {at} of {count}")
+        to_the_shelf()
+
+
 def main():
     global part
     w, h = size()
@@ -1060,6 +1170,8 @@ def main():
             reading(w, h)
         elif part == "files":
             files(w, h)
+        elif part == "update":
+            update(w, h)
         else:
             check(False, f"the walk has a part called {part}")
 
