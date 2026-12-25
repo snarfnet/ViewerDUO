@@ -180,3 +180,27 @@ func testSeries() {
     equal(ShelfItem.next(after: shelf[0], in: shelf)?.title, nil)
     equal(ShelfItem.next(after: shelf[1], in: shelf)?.title, nil)
 }
+
+/// The time a page stays when the book turns its own pages.
+func testAutoPace() {
+    equal(AutoPace.step(from: 5, by: 1), 6)
+    equal(AutoPace.step(from: 5, by: -1), 4)
+    equal(AutoPace.step(from: 2, by: -1), 2, "never shorter than two seconds")
+    equal(AutoPace.step(from: 20, by: 1), 25)
+    equal(AutoPace.step(from: 20, by: -1), 19)
+    equal(AutoPace.step(from: 62, by: 1), 70, "onto the grid of the step")
+    equal(AutoPace.step(from: 62, by: -1), 60)
+    equal(AutoPace.step(from: 60, by: -1), 55)
+    equal(AutoPace.step(from: 180, by: 1), 210)
+    equal(AutoPace.step(from: 180, by: -1), 170)
+    equal(AutoPace.step(from: 600, by: 1), 600, "never longer than ten minutes")
+    equal(AutoPace.step(from: 9999, by: -1), 570)
+    // Up from the shortest and down again passes the same places.
+    var up: [Int] = [], s = AutoPace.shortest
+    while s < AutoPace.longest { up.append(s); s = AutoPace.step(from: s, by: 1) }
+    var down: [Int] = []
+    while s > AutoPace.shortest { s = AutoPace.step(from: s, by: -1); down.append(s) }
+    equal(up, down.reversed(), "the way down is the way up")
+    check(AutoPace.usual.allSatisfy(up.contains), "the usual paces lie on the way")
+    equal([45, 60, 90, 120, 1].map(AutoPace.words), L10n.isJa ? ["45秒", "1分", "1分30秒", "2分", "1秒"] : ["45 seconds", "1 minute", "1 min 30 s", "2 minutes", "1 second"])
+}

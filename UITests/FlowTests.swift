@@ -14,7 +14,8 @@ final class FlowTests: XCTestCase {
 
     override func setUpWithError() throws {
         continueAfterFailure = false
-        app.launchArguments = ["-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP", "-readerGuideShown", "YES"]
+        // The pace of pages that turn themselves begins where a new reader finds it, whatever an earlier test chose.
+        app.launchArguments = ["-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP", "-readerGuideShown", "YES", "-autoTurnSeconds", "20"]
         app.launch()
     }
 
@@ -360,6 +361,36 @@ final class FlowTests: XCTestCase {
         at(0.04, 0.5).tap()
         wait("and back") { place().page == from }
         handSwitch(true)
+        close()
+    }
+
+    /// Pages that turn themselves, at a pace the reader sets.
+    func testTurnsByItself() {
+        open(guide)
+        go(to: "第一章")
+        // Read before the panel covers the page.
+        let from = place().page
+        showControls()
+        tap("聴く・自動")
+        let longer = button("長くする")
+        XCTAssertTrue(longer.waitForExistence(timeout: 8), "no way to choose the time for a page")
+        func pace(_ words: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", words)).firstMatch
+        }
+        wait("the usual pace of twenty seconds") { pace("20秒ごと").exists }
+        longer.tap()
+        wait("one step longer") { pace("25秒ごと").exists }
+        button("短くする").tap()
+        button("短くする").tap()
+        wait("two steps shorter") { pace("19秒ごと").exists }
+        snap("pace")
+        tap("5秒")
+        wait("the panel to step aside") { !longer.exists }
+        wait("the page to turn by itself", 30) { place().page == from + 1 }
+        snap("by_itself")
+        wait("the next page as well", 30) { place().page == from + 2 }
+        tap("自動読書を止める")
+        wait("the sign to go") { !button("自動読書を止める").exists }
         close()
     }
 

@@ -26,7 +26,7 @@ jobs:
       matrix:
         include:
           - part: reading
-            tests: testTurning testWithoutTheHand testWritingInTheBook testLookAndSearch testVerticalBook testLandscape testAudit
+            tests: testTurning testWithoutTheHand testTurnsByItself testWritingInTheBook testLookAndSearch testVerticalBook testLandscape testAudit
           - part: shelf
             tests: testShelf testSpines testCover testFromTheIcon testClassics testTwoBooksTurnTogether
     steps:

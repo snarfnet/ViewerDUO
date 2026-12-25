@@ -49,6 +49,8 @@ final class DuoSettings: ObservableObject {
     @Published var spines: Bool { didSet { d.set(spines, forKey: "spines") } }
     /// Read-aloud speed (AVSpeechUtterance rate, 0.5 = normal).
     @Published var speechRate: Double { didSet { d.set(speechRate, forKey: "speechRate") } }
+    /// How long a page stays when the book turns its own pages.
+    @Published var autoTurnSeconds: Int { didSet { d.set(autoTurnSeconds, forKey: "autoTurnSeconds") } }
     @Published var tapMode: TapMode { didSet { d.set(tapMode.rawValue, forKey: "tapMode") } }
     /// Paper used while the device is in dark mode; empty = always the chosen paper.
     @Published var nightPaper: Bool { didSet { d.set(nightPaper, forKey: "nightPaper") } }
@@ -93,6 +95,7 @@ final class DuoSettings: ObservableObject {
         spines = d.bool(forKey: "spines")
         turnStyle = d.string(forKey: "turnStyle") ?? "curl"
         speechRate = d.object(forKey: "speechRate") == nil ? 0.5 : d.double(forKey: "speechRate")
+        autoTurnSeconds = d.object(forKey: "autoTurnSeconds") == nil ? AutoPace.standard : AutoPace.clamped(d.integer(forKey: "autoTurnSeconds"))
         tapMode = TapMode(rawValue: d.string(forKey: "tapMode") ?? "") ?? .sides
         nightPaper = d.bool(forKey: "nightPaper")
         tintsPictures = d.object(forKey: "tintsPictures") == nil ? true : d.bool(forKey: "tintsPictures")

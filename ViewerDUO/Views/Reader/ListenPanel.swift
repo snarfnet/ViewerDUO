@@ -18,17 +18,7 @@ struct ListenPanel: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 speech(desk)
-                group(L10n.autoTurn, "timer") {
-                    HStack(spacing: 7) {
-                        ForEach([5, 10, 20, 30, 60], id: \.self) { s in
-                            let on = reader.mode == .timer(TimeInterval(s))
-                            Chip(desk: desk, title: L10n.t("\(s)秒", "\(s)s"), selected: on) {
-                                settings.tap()
-                                if on { reader.stop() } else { onTimer(s) }
-                            }
-                        }
-                    }
-                }
+                group(L10n.autoTurn, "timer") { pace(desk) }
                 group(L10n.t("環境音", "Background sound"), "speaker.wave.2") { sounds(desk) }
                 group(L10n.t("おやすみタイマー", "Sleep timer"), "moon.zzz") { sleepChoices(desk) }
             }
@@ -54,6 +44,63 @@ struct ListenPanel: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
         .background(tile)
+    }
+
+    // MARK: - Pages that turn themselves
+
+    /// The time a page stays is the reader's to choose: a few usual ones to tap, and any other by the second.
+    private func pace(_ desk: DeskStyle) -> some View {
+        let turning: Bool = { if case .timer = reader.mode { return true } else { return false } }()
+        let seconds = settings.autoTurnSeconds
+        func change(_ way: Int) {
+            settings.tap()
+            settings.autoTurnSeconds = AutoPace.step(from: settings.autoTurnSeconds, by: way)
+            reader.retime(TimeInterval(settings.autoTurnSeconds))
+        }
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                Button {
+                    settings.tap()
+                    if turning { reader.stop() } else { onTimer(seconds) }
+                } label: {
+                    Image(systemName: turning ? "stop.fill" : "play.fill")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(desk.onAccent)
+                        .frame(width: 46, height: 46)
+                        .background(Circle().fill(desk.accent))
+                }
+                .buttonStyle(PressableStyle())
+                .accessibilityLabel(turning ? L10n.stopAuto : L10n.startAuto)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(AutoPace.every(seconds)).font(DuoFont.title(17)).monospacedDigit().contentTransition(.numericText())
+                    Text(L10n.paceHint).font(DuoFont.body(12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .combine)
+                Spacer(minLength: 0)
+                // Held down, the buttons go on counting.
+                HStack(spacing: 6) {
+                    GlyphButton(desk: desk, systemName: "minus", label: L10n.paceShorter, size: 38) { change(-1) }
+                        .disabled(seconds <= AutoPace.shortest)
+                    GlyphButton(desk: desk, systemName: "plus", label: L10n.paceLonger, size: 38) { change(1) }
+                        .disabled(seconds >= AutoPace.longest)
+                }
+                .buttonRepeatBehavior(.enabled)
+            }
+            HStack(spacing: 7) {
+                ForEach(AutoPace.usual, id: \.self) { s in
+                    let on = turning && seconds == s
+                    Chip(desk: desk, title: L10n.t("\(s)秒", "\(s)s"), selected: on) {
+                        settings.tap()
+                        if on {
+                            reader.stop()
+                        } else {
+                            settings.autoTurnSeconds = s
+                            onTimer(s)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     // MARK: - Reading aloud
@@ -209,7 +256,7 @@ struct MiniPlayer: View {
                 PillButton(desk: desk, systemName: "forward.end.fill", label: L10n.t("次の文", "Next sentence")) { reader.skip(1) }
             case .timer(let interval):
                 Image(systemName: "timer").font(.system(size: 13, weight: .semibold)).padding(.leading, 8)
-                Text(String(format: L10n.everyNSeconds, Int(interval))).padding(.trailing, 4)
+                Text(AutoPace.every(Int(interval))).monospacedDigit().padding(.trailing, 4)
                 PillButton(desk: desk, systemName: reader.paused ? "play.fill" : "pause.fill", label: reader.paused ? L10n.t("再開", "Resume") : L10n.t("一時停止", "Pause")) { reader.togglePause() }
             }
             PillButton(desk: desk, systemName: "xmark", label: L10n.stopAuto) { reader.stop() }

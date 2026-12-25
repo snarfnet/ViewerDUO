@@ -83,7 +83,10 @@ enum L10n {
     static var privacyNote: String { t("本はすべて端末内に保存され、外部へ送信されません。名作文庫で選んだ作品だけを、配布元のサイトから受け取ります。", "Every book stays on your device. Nothing is uploaded. Only the works you choose in Classics are downloaded, from the libraries that offer them.") }
     static var sample: String { t("サンプル", "Sample") }
     static var autoTurn: String { t("自動でめくる", "Turn pages automatically") }
-    static var everyNSeconds: String { t("%d秒ごと", "Every %d seconds") }
+    static var startAuto: String { t("自動めくりを始める", "Start turning pages") }
+    static var paceHint: String { t("1ページにかける時間。＋と－で好きな長さに。", "The time each page stays. Set any length with + and −.") }
+    static var paceShorter: String { t("短くする", "Shorter") }
+    static var paceLonger: String { t("長くする", "Longer") }
     static var stopAuto: String { t("自動読書を止める", "Stop hands-free reading") }
     static var speechRate: String { t("読み上げの速さ", "Reading speed") }
     static var nothingToRead: String { t("読み上げられる文字がありません", "There is no text to read aloud") }

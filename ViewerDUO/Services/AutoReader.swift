@@ -109,6 +109,13 @@ final class AutoReader: NSObject, ObservableObject, AVSpeechSynthesizerDelegate 
         scheduleTimer(interval)
     }
 
+    /// Another pace for pages that are turning already; the page that is open gets the whole of the new time.
+    func retime(_ interval: TimeInterval) {
+        guard case .timer = mode else { return }
+        mode = .timer(interval)
+        if !paused { scheduleTimer(interval) }
+    }
+
     func stop() {
         token += 1
         timer?.invalidate()
