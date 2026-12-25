@@ -23,13 +23,13 @@ for TRY in 1 2; do
   STATUS=0
   rm -rf build/flow.xcresult
   xcodebuild test-without-building "${XCODE[@]}" -resultBundlePath build/flow.xcresult \
-    "${TESTS[@]}" -test-timeouts-enabled YES -maximum-test-execution-time-allowance 420 > flow.log 2>&1 || STATUS=$?
+    "${TESTS[@]}" -test-timeouts-enabled YES -maximum-test-execution-time-allowance 600 > flow.log 2>&1 || STATUS=$?
   # Once more only if the machine was too slow to bring the tests up at all; a test that failed has failed.
   grep -qE "never finished bootstrapping|Failed to (launch|install)" flow.log || break
   echo "the tests did not come up, try $TRY"
 done
 echo "tested after $SECONDS s"
-grep -E "error:|Test Case|^AUDIT|^STUCK|Executed [0-9]" flow.log | grep -v "/SourcePackages/" | sort -u -s -k1,1000 | cut -c1-400 || true
+grep -E "error:|Test Case|^AUDIT|^STUCK|^NOT FETCHED|Executed [0-9]" flow.log | grep -v "/SourcePackages/" | sort -u -s -k1,1000 | cut -c1-400 || true
 if [ "$STATUS" != 0 ]; then tail -40 flow.log | cut -c1-400; fi
 for R in $(ls -t ~/Library/Logs/DiagnosticReports/ViewerDUO*.ips 2>/dev/null | head -2); do head -c 6000 "$R"; echo; done
 

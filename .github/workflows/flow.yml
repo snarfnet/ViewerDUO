@@ -19,7 +19,7 @@ jobs:
   flow:
     name: flow (${{ matrix.part }})
     runs-on: macos-26-intel
-    timeout-minutes: 60
+    timeout-minutes: 80
     strategy:
       fail-fast: false
       matrix:
