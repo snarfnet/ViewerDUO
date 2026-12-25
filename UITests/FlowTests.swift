@@ -14,8 +14,10 @@ final class FlowTests: XCTestCase {
 
     override func setUpWithError() throws {
         continueAfterFailure = false
-        // The pace of pages that turn themselves begins where a new reader finds it, whatever an earlier test chose.
-        app.launchArguments = ["-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP", "-readerGuideShown", "YES", "-autoTurnSeconds", "20", "-turningHand", "YES"]
+        // The pace of pages that turn themselves begins where a new reader finds it, whatever an earlier test chose;
+        // so does the shelf, with covers and not backs, should a try have ended while the books stood the other way.
+        app.launchArguments = ["-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP", "-readerGuideShown", "YES", "-autoTurnSeconds", "20", "-turningHand", "YES",
+                               "-spines", "NO"]
         app.launch()
     }
 
@@ -255,11 +257,30 @@ final class FlowTests: XCTestCase {
         XCTFail("held, “\(title)” did not show a menu with “\(item)”")
     }
 
+    /// Takes a book down from the shelf, the way a reader does: by its menu, and by saying yes when asked.
+    private func takeDown(_ title: String) {
+        hold(title, for: "削除")
+        tap("削除")
+        let asked = app.alerts.firstMatch
+        XCTAssertTrue(asked.waitForExistence(timeout: 8), "nothing asks before a book is taken down")
+        asked.buttons["削除"].tap()
+        wait("the book to be gone from the shelf") { !asked.exists && !book(title).exists }
+    }
+
     private func open(_ title: String) {
         tap(title)
         XCTAssertTrue(paper.waitForExistence(timeout: 12), "the book did not open")
         wait("the book to be laid out", 20) { place().count > 2 }
         wait("the controls") { button("ライブラリへ戻る").isHittable }
+        behindTheBook("opened from the shelf")
+    }
+
+    /// Says which of the shelf's own buttons VoiceOver could still find behind an open book. For reading, not for
+    /// failing: they have been found there, and this tells whether they still are.
+    private func behindTheBook(_ how: String) {
+        let ofTheShelf = NSPredicate(format: "label IN %@", ["本を追加", "２冊を比較", "Add books", "Compare two books"])
+        let found = app.buttons.matching(ofTheShelf).allElementsBoundByIndex.map(\.label)
+        print("AUDIT \(name) behind the book, \(how): \(found.isEmpty ? "nothing of the shelf" : found.joined(separator: ", "))")
     }
 
     /// A tap in the middle of the page brings the controls; if words are selected, a first one lets go of them.
@@ -318,6 +339,7 @@ final class FlowTests: XCTestCase {
         // The page is there for the machine a moment before it is there for the eye: the picture is of the latter.
         RunLoop.current.run(until: Date().addingTimeInterval(2))
         snap("straight_in")
+        behindTheBook("straight in from the icon")
 
         // Once more with the app not running at all.
         close()
@@ -326,8 +348,11 @@ final class FlowTests: XCTestCase {
         chooseInIconMenu(guide, closed: true)
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20), "the app did not start")
         wait("the book to open from nothing", 40) { paper.exists && place().page == page }
-        RunLoop.current.run(until: Date().addingTimeInterval(2))
+        // The page is known before it is seen: the cover is still on its way from the shelf, and on a machine that
+        // has only just started the app that way is long.
+        RunLoop.current.run(until: Date().addingTimeInterval(6))
         snap("from_nothing")
+        behindTheBook("from nothing")
     }
 
     private func chooseInIconMenu(_ words: String, closed: Bool = false) {
@@ -401,6 +426,14 @@ final class FlowTests: XCTestCase {
 
     /// From the first words of a book to its first page. Needs the network, as it does for every reader.
     func testClassics() {
+        // From a shelf without the work: a try that ended after fetching it has left it there, and its line among
+        // the works found would be taken for the book on the shelf behind them.
+        let work = "走れメロス"
+        XCTAssertTrue(button("名作文庫").waitForExistence(timeout: 8), "no shelf")
+        if book(work).exists {
+            print("LEFT BEHIND by an earlier try: \(work) on the shelf")
+            takeDown(work)
+        }
         tap("名作文庫")
         let title = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "書き出しで出会う")).firstMatch
         XCTAssertTrue(title.waitForExistence(timeout: 10), "the classics did not open")
@@ -442,8 +475,11 @@ final class FlowTests: XCTestCase {
         RunLoop.current.run(until: Date().addingTimeInterval(1.5))
         snap("opened")
         close()
-        XCTAssertTrue(book("走れメロス").exists, "the work stands on the shelf")
+        XCTAssertTrue(book(work).exists, "the work stands on the shelf")
         snap("shelf")
+        // And taken down again, the shelf is as the test found it.
+        takeDown(work)
+        snap("taken_down")
     }
 
     // MARK: - Reading
@@ -702,10 +738,23 @@ final class FlowTests: XCTestCase {
     // MARK: - Shelf
 
     func testShelf() {
-        hold(story, for: "お気に入り")
-        snap("menu")
-        tap("お気に入り")
         let favorites = app.buttons.matching(NSPredicate(format: "label ENDSWITH %@", "お気に入り 1")).firstMatch
+        /// The menu of the book takes its star off again, and the filter goes with the last favourite.
+        func takeTheStarOff() {
+            tap("お気に入りを解除")
+            wait("the filter for favorites to go") { !favorites.exists && !button("お気に入りを解除").exists }
+        }
+        // Held for a line that the menu has with or without the star, and the shelf never: the filter for
+        // favourites says 「お気に入り」 too.
+        hold(story, for: "表紙を替える")
+        // A try that ended early has left the star on the book: the same line of the menu would take it off now.
+        if button("お気に入りを解除").exists {
+            print("LEFT BEHIND by an earlier try: the star on \(story)")
+            takeTheStarOff()
+            hold(story, for: "お気に入りに追加")
+        }
+        snap("menu")
+        tap("お気に入りに追加")
         wait("the filter for favorites") { favorites.exists }
         // Its far end may still be beyond the edge of the row.
         favorites.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).tap()
@@ -728,6 +777,11 @@ final class FlowTests: XCTestCase {
         tap("完了")
         wait("the shelf") { button("本を追加").isHittable }
         snap("marble")
+
+        // The star comes off the way it went on, and the shelf is as the test found it.
+        hold(story, for: "お気に入りを解除")
+        takeTheStarOff()
+        snap("star_off")
     }
 
     /// Backs instead of covers: the first tap turns a book round, the second one opens it.
