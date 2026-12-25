@@ -147,6 +147,8 @@ fun ReaderScreen(
     }
     DisposableEffect(Unit) { onDispose { showBars(true) } }
 
+    // The page says which one it is, for a reader who listens and for the tests that walk through the app.
+    val pageWords = L10n.t("本のページ", "Book page") + " ${page + 1} / $count"
     Box(Modifier.fillMaxSize()) {
         AndroidView(
             factory = { context ->
@@ -166,10 +168,11 @@ fun ReaderScreen(
                     view = v
                 }
             },
-            // The page says which one it is, for a reader who listens and for the tests that walk through the app.
-            modifier = Modifier.fillMaxSize().semantics { contentDescription = L10n.t("本のページ", "Book page") + " ${page + 1} / $count" },
+            modifier = Modifier.fillMaxSize().semantics { contentDescription = pageWords },
             onRelease = { it.release() },
             update = { v ->
+                // The view itself says it too: what stands in for a view of the system is asked there, not here.
+                v.contentDescription = pageWords
                 v.setLook(look)
                 v.setHinge(hingeX, hingeGap)
             },

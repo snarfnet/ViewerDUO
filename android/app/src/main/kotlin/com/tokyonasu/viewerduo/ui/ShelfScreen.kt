@@ -34,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -44,6 +45,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -63,23 +65,28 @@ import com.tokyonasu.viewerduo.core.L10n
 import com.tokyonasu.viewerduo.data.Library
 import com.tokyonasu.viewerduo.data.Prefs
 import com.tokyonasu.viewerduo.gl.DeskArt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
-/** The desk, painted once for each size and kept as a picture. */
+/** The desk, painted once for each size and kept as a picture. Until it is painted, its colour alone. */
 @Composable
 fun DeskBackground(desk: Desk) {
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(desk.base.color())) {
         val density = LocalDensity.current.density
         val w = constraints.maxWidth
         val h = constraints.maxHeight
-        val picture = remember(desk, w, h) {
-            // Half the dots are plenty for something this soft.
-            val k = min(1f, 1600f / max(1, max(w, h)))
-            DeskArt.bitmap(desk, (w * k).toInt(), (h * k).toInt(), density * k).asImageBitmap()
+        // Painted away from the main thread: the grain of a desk is thousands of strokes.
+        val picture by produceState<ImageBitmap?>(null, desk, w, h) {
+            value = withContext(Dispatchers.Default) {
+                // Half the dots are plenty for something this soft.
+                val k = min(1f, 1600f / max(1, max(w, h)))
+                DeskArt.bitmap(desk, (w * k).toInt(), (h * k).toInt(), density * k).asImageBitmap()
+            }
         }
-        Box(Modifier.fillMaxSize().drawBehind { drawImage(picture, dstSize = IntSize(size.width.toInt(), size.height.toInt())) })
+        Box(Modifier.fillMaxSize().drawBehind { picture?.let { drawImage(it, dstSize = IntSize(size.width.toInt(), size.height.toInt())) } })
     }
 }
 

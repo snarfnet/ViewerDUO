@@ -1,0 +1,70 @@
+# Viewer DUO for Android
+
+The Android version of Viewer DUO. It turns pages exactly as the iPhone app does: the mechanics of the paper, the
+hand that turns it and the typesetting of texts are the same code, carried over line for line and held to records
+made by the iPhone app's own code.
+
+iPhone 版と同じ紙めくり・同じ組版で動く Android 版です。
+
+## What is in it / できること
+
+- 本棚（布装の表紙、続きから読む、ファイルの追加：TXT・PDF・画像の ZIP/CBZ）
+- 紙めくり（ドラッグ・はじく・端をタップ）。端をタップすると手があらわれてめくる
+- 自動めくり：1ページにかける時間を 2 秒〜10 分で自由に。手つき／手だけ消す、を同じパネルで選べる
+- 縦書き・ふりがな・傍点・縦中横、紙の色、文字の大きさ、行間、余白、机
+- 横長の画面・折りたたみ端末では見開き（折り目が本の背になる）
+- 文言はすべて日本語と英語
+
+まだ無いもの（iPhone 版にはある）：EPUB、名作文庫、検索、しおり・マーカー・メモ、読書日誌、朗読、2 冊を並べる比較。
+
+## Where things are / 構成
+
+| Folder | What |
+|---|---|
+| `core/` | Pure Kotlin, nothing of Android: the paper (`CurlEngine`), the hand (`TurningHand`), the sheets to draw (`Scene`), reading texts (`TextMarkup`, `BookText`), the typesetter (`Typesetter`), the list of books (`Shelf`), words in two languages (`L10n`). Tested on any machine. |
+| `app/` | The app: OpenGL ES 3 drawing (`gl/`), printing pages and reading files (`book/`), what is kept (`data/`), the screens in Compose (`ui/`). |
+| `scripts/` | What CI runs in the emulator: pictures of every screen and a walk through the app. |
+
+Every word shown on the screen is written as `L10n.t("日本語", "English")`, so the two languages cannot drift apart.
+
+The sample books and the pictures of the hand are the iPhone app's own files (`../ViewerDUO/Resources`); the build copies
+them in.
+
+## Building / ビルド
+
+```bash
+cd android
+./gradlew :core:test          # the shared code against the iPhone app's records (needs no Android SDK)
+./gradlew :app:assembleDebug  # app/build/outputs/apk/debug/app-debug.apk
+```
+
+`core` can also be tested by itself on a machine without the Android SDK:
+
+```bash
+cd android/core && ../gradlew test
+```
+
+After the iPhone app's page turning or reading of texts was changed on purpose, write the records down anew with
+`scripts/golden.sh` (in the repository's root; needs a Swift compiler), so that both apps stay alike.
+
+## CI
+
+`.github/workflows/android.yml` runs for `dev/**` branches when something under `android/` changes. It tests `core`,
+builds the app, keeps the APK as the artifact **ViewerDUO-android-debug**, takes pictures in an emulator and walks
+through the app (`scripts/walk.py`: turning by tap, setting the pace, pages that turn themselves with and without the
+hand, place and choices kept).
+
+The APK is signed with a throwaway key for trying out. Each CI run makes a new key, so installing a newer build over
+an older one needs the older one uninstalled first. Nothing is signed for release and nothing is sent to a store.
+
+CI の APK はお試し用の鍵で署名されています。実行のたびに鍵が変わるので、新しいものを入れるときは古いものを一度
+アンインストールしてください。Play ストア用の署名や提出は何も行いません。
+
+## Pictures by hand / スクショ用の起動
+
+```bash
+adb shell am start -n com.tokyonasu.viewerduo/.MainActivity --es lang ja --es shot hand --es book story --ei page 3
+```
+
+`shot`: `shelf`, `reader`, `controls`, `curl` (a page held half turned), `hand` (the hand a moment into a turn),
+`auto` (the panel for pages that turn themselves), `look`, `running`. `book`: `story` or `guide`. `lang`: `ja` or `en`.
