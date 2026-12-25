@@ -253,10 +253,7 @@ struct LibraryView: View {
                     .offset(y: -geo.safeAreaInsets.top)
                     .allowsHitTesting(false)
             }
-            // Said of the dock itself as well as of the room around it: with a book open over the shelf these two
-            // buttons were still there for VoiceOver to find, when nothing else of the room was.
             dock(desk, shelf)
-                .accessibilityHidden(opened != nil || showComparison)
             if dropping {
                 RoundedRectangle(cornerRadius: 30, style: .continuous)
                     .strokeBorder(desk.accent, style: StrokeStyle(lineWidth: 3, dash: [12, 8]))
