@@ -12,6 +12,7 @@ import com.tokyonasu.viewerduo.core.Scene
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
+import java.util.concurrent.ConcurrentLinkedQueue
 import javax.microedition.khronos.egl.EGL10
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.egl.EGLDisplay
@@ -68,7 +69,7 @@ class SmoothConfig : GLSurfaceView.EGLConfigChooser {
 
 /**
  * Draws the desk, the sheets of the book and the hand. Everything here happens on the drawing thread; the main thread
- * hands over a [Frame] and asks for pictures to be taken in through [GLSurfaceView.queueEvent].
+ * hands over a [Frame] and asks for pictures to be taken in through [ask].
  *
  * @param onContext called on the drawing thread whenever its pictures are gone and must be sent again.
  */
@@ -99,6 +100,18 @@ class CurlRenderer(private val onContext: () -> Unit) : GLSurfaceView.Renderer {
     @Volatile
     var largestPicture = 2048
         private set
+
+    /**
+     * What others want done with pictures. It is done when the next frame is drawn and not as it comes: a frame is
+     * drawn only while there is something to draw on, and whatever is asked of the graphics chip while the app is put
+     * away, between its surface going and coming back, is asked of nobody. A page taken in then would stay black.
+     */
+    private val asked = ConcurrentLinkedQueue<() -> Unit>()
+
+    /** Has [work] done on the drawing thread before the next frame is drawn; that frame is asked for by the caller. */
+    fun ask(work: () -> Unit) {
+        asked.add(work)
+    }
 
     // MARK: Pictures, taken in on the drawing thread
 
@@ -201,6 +214,7 @@ class CurlRenderer(private val onContext: () -> Unit) : GLSurfaceView.Renderer {
     }
 
     override fun onDrawFrame(gl: GL10?) {
+        while (true) (asked.poll() ?: break)()
         val f = frame
         GLES30.glDepthMask(true)
         GLES30.glClearColor(0.24f, 0.15f, 0.10f, 1f)

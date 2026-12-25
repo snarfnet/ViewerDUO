@@ -254,7 +254,7 @@ class CurlView(context: Context) : GLSurfaceView(context), Choreographer.FrameCa
         sent.clear()
         printed.clear()
         wanted = emptyList()
-        queueEvent { renderer.reset(gen) }
+        renderer.ask { renderer.reset(gen) }
         if (src == null) {
             engine.pageCount = 1
             engine.page = 0
@@ -323,7 +323,8 @@ class CurlView(context: Context) : GLSurfaceView(context), Choreographer.FrameCa
                         if (gen == generation && printed[p] == dots) {
                             sent.remove(p)
                             printed.remove(p)
-                            queueEvent { renderer.dropPage(p) }
+                            renderer.ask { renderer.dropPage(p) }
+                            requestRender()
                         }
                     }
                     return@execute
@@ -332,7 +333,7 @@ class CurlView(context: Context) : GLSurfaceView(context), Choreographer.FrameCa
                 if (printed[p] != dots) return@execute
                 // A page too large for what the device has left stays as it was printed before.
                 val bitmap = runCatching { src.render(p, pw, ph, with) }.getOrNull() ?: return@execute
-                queueEvent { renderer.setPage(gen, p, bitmap) }
+                renderer.ask { renderer.setPage(gen, p, bitmap) }
                 requestRender()
             }
         }
@@ -350,7 +351,8 @@ class CurlView(context: Context) : GLSurfaceView(context), Choreographer.FrameCa
     private fun forget(page: Int) {
         sent.remove(page)
         printed.remove(page)
-        queueEvent { renderer.dropPage(page) }
+        renderer.ask { renderer.dropPage(page) }
+        requestRender()
     }
 
     private fun sendDesk() {
@@ -362,7 +364,7 @@ class CurlView(context: Context) : GLSurfaceView(context), Choreographer.FrameCa
         val k = min(1.0, 1600.0 / max(w, h))
         artist.execute {
             val bitmap = DeskArt.bitmap(desk, (w * k).toInt(), (h * k).toInt(), (density * k).toFloat())
-            queueEvent { renderer.setDesk(bitmap) }
+            renderer.ask { renderer.setDesk(bitmap) }
             requestRender()
         }
     }
@@ -376,7 +378,7 @@ class CurlView(context: Context) : GLSurfaceView(context), Choreographer.FrameCa
                 runCatching { assets.open("hand/$name.webp").use { BitmapFactory.decodeStream(it) } }.getOrNull()
             }
             if (pictures.size == CurlRenderer.HAND_PICTURES) {
-                queueEvent { renderer.setHand(pictures) }
+                renderer.ask { renderer.setHand(pictures) }
                 requestRender()
             } else {
                 pictures.forEach { it.recycle() }
