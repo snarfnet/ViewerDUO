@@ -11,14 +11,13 @@ usage: walk.py <folder for pictures> [part ...]      (no part: all of them)
 exit code 1 if anything failed; 2 if the telephone stopped answering, which says nothing about the app: the part is
 not walked then, and whoever called has to walk it again on a telephone that answers.
 """
-import os, re, subprocess, sys, time
+import re, subprocess, sys, time
 import xml.etree.ElementTree as ET
 
 APP = "com.tokyonasu.viewerduo"
 OUT = sys.argv[1] if len(sys.argv) > 1 else "."
-# What the app is told at every start: its language, and, for whoever looks into what an emulator falls over from
-# (WALK_SMOOTH=on|off), whether the pages' edges are smoothed; untold, the app decides that by the device it is on.
-EXTRAS = ["--es", "lang", "ja"] + {"on": ["--ez", "smooth", "true"], "off": ["--ez", "smooth", "false"]}.get(os.environ.get("WALK_SMOOTH", ""), [])
+# What the app is told at every start: the language the walk reads.
+EXTRAS = ["--es", "lang", "ja"]
 PARTS = sys.argv[2:] or ["start", "reading", "files"]
 part = PARTS[0]
 failed = []

@@ -39,23 +39,6 @@ class Frame(
 )
 
 /**
- * Whether the edges of the pages are smoothed by the graphics chip, four samples to a dot.
- *
- * On a telephone they are. In the emulator of the Android tools they are not, until it is known better: the emulator
- * itself — the whole telephone, not the app — has fallen over on the build machines every time a book was closed in
- * it, at once or some seconds later, and never while books were only opened; a surface that is drawn smoothed is the
- * one thing this app asks of it that few others do. `--ez smooth true|false` at the app's start decides it either
- * way, for whoever wants to see for themselves.
- */
-object Smoothing {
-    /** No telephone, but the emulator of the Android tools: its graphics are done by a program. */
-    val emulated: Boolean = Build.HARDWARE == "ranchu" || Build.HARDWARE == "goldfish"
-
-    @Volatile
-    var wanted: Boolean = !emulated
-}
-
-/**
  * Smooth edges where the chip offers them, and the deepest depth there is. Eight bits a colour, exactly: asked for
  * "at least eight", a telephone with a ten-bit screen hands out ten first.
  */
@@ -63,7 +46,7 @@ class SmoothConfig : GLSurfaceView.EGLConfigChooser {
     override fun chooseConfig(egl: EGL10, display: EGLDisplay): EGLConfig {
         val value = IntArray(1)
         fun attr(config: EGLConfig, name: Int) = if (egl.eglGetConfigAttrib(display, config, name, value)) value[0] else 0
-        for (smooth in if (Smoothing.wanted) booleanArrayOf(true, false) else booleanArrayOf(false)) {
+        for (smooth in booleanArrayOf(true, false)) {
             val want = intArrayOf(
                 EGL10.EGL_RED_SIZE, 8, EGL10.EGL_GREEN_SIZE, 8, EGL10.EGL_BLUE_SIZE, 8, EGL10.EGL_DEPTH_SIZE, 16,
                 EGL10.EGL_RENDERABLE_TYPE, 0x40, // EGL_OPENGL_ES3_BIT
@@ -82,7 +65,7 @@ class SmoothConfig : GLSurfaceView.EGLConfigChooser {
                 ?.let {
                     Log.i(
                         "ViewerDUO",
-                        "the pages are drawn with ${attr(it, EGL10.EGL_SAMPLES)} samples a dot (smoothing wanted: ${Smoothing.wanted}, on ${Build.HARDWARE}), " +
+                        "the pages are drawn with ${attr(it, EGL10.EGL_SAMPLES)} samples a dot on ${Build.HARDWARE}, " +
                             "depth ${attr(it, EGL10.EGL_DEPTH_SIZE)}, alpha ${attr(it, EGL10.EGL_ALPHA_SIZE)}, out of ${found.size} ways",
                     )
                     return it
