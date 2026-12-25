@@ -65,11 +65,17 @@ through the app as a reader would (`scripts/walk.py`). The walk has three parts:
   CBZ, pictures in a ZIP whose names are in Shift_JIS), one of them taken down from the shelf again, and a file that
   is no book.
 
-`scripts/ci_emulator.sh` runs all of it. No emulator is used for long: on the CI machines one has gone away without a
-word in the middle of a walk, several times, always more than six minutes after it was started. So every part begins
-in a newly started emulator (the same telephone, the app still on it), and a part during which the emulator stops
-answering all the same is walked once more; what the emulator, the telephone and the machine last said is printed
-then. Why the emulator goes away is not known yet.
+`scripts/ci_emulator.sh` runs all of it. No emulator is used for long: on the CI machines the emulator itself, with
+the whole telephone in it, falls over in the middle of a walk again and again. It is the emulator's own program for
+drawing without a graphics chip that goes astray (SwiftShader, the older one that speaks OpenGL): in the middle of a
+picture it takes an entry of a list by a number nobody set, far outside the list. Whose picture that is, the app's or
+the system's, is not known; this app's own shaders hold no lists. So every part begins in a newly started emulator
+(the same telephone, the app still on it), a part during which the emulator stops answering all the same is walked
+once more, and a third time in an emulator that draws another way (`-gpu swangle_indirect`). What the emulator, the
+telephone and the machine last said is printed each time, with what the machine kept of the emulator: where it stood,
+the numbers it was drawing with, and the shaders in its memory that take entries of lists by numbers they work out.
+The part `control` of the script walks through the app in emulators that draw the other way whatever happened before;
+it counts for nothing and is there to see whether those live.
 
 The APK is signed with a throwaway key for trying out. Each CI run makes a new key, so installing a newer build over
 an older one needs the older one uninstalled first. Nothing is signed for release and nothing is sent to a store.
@@ -84,4 +90,5 @@ adb shell am start -n com.tokyonasu.viewerduo/.MainActivity --es lang ja --es sh
 ```
 
 `shot`: `shelf`, `reader`, `controls`, `curl` (a page held half turned), `hand` (the hand a moment into a turn),
-`auto` (the panel for pages that turn themselves), `look`, `running`. `book`: `story` or `guide`. `lang`: `ja` or `en`.
+`auto` (the panel for pages that turn themselves), `look`, `running`, `zoom` (a closer look at the page). `book`:
+`story` or `guide`. `lang`: `ja` or `en`. `page`: the page to open at (`--ei page 3`).

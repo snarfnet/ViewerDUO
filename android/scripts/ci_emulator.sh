@@ -7,12 +7,19 @@
 # usage: ci_emulator.sh [pictures] [start] [reading] [files] [control]     (nothing: the first four, in this order)
 #
 # No emulator is trusted to live. On these machines the emulator itself, with the whole telephone in it, has fallen
-# over in the middle of a walk again and again, without a word (what is known of that stands at Smoothing in
-# CurlRenderer.kt; the part 'control' is there to look into it). So the pictures are taken in the emulator the
-# workflow started, and every part of the walk begins with that one sent home and a new one started: the same
-# telephone, with the app still on it. If an emulator stops answering all the same, that says nothing about the app:
-# what it was doing and what the machine kept of it are written down, and the part is done once more in a new one. A
-# part during which that happens twice is an error; so is a part in which the app does not do what it should.
+# over in the middle of a walk again and again, without a word. What is known of that: it is the emulator's own
+# program for drawing without a graphics chip that goes astray (SwiftShader, the older one that speaks OpenGL). In
+# the middle of a picture it takes an entry of a list by a number nobody set, far outside the list, and the machine
+# stops it. Whose picture that is, the app's or the system's, is not known; the pages of this app are not drawn
+# smoothed there, and its own shaders hold no lists.
+#
+# So the pictures are taken in the emulator the workflow started, and every part of the walk begins with that one
+# sent home and a new one started: the same telephone, with the app still on it. If an emulator stops answering all
+# the same, that says nothing about the app: what it was doing and what the machine kept of it are written down, and
+# the part is done once more in a new one, and a third time in one that draws another way (OTHER_GPU below). A part
+# that no emulator lives through is an error; so is a part in which the app does not do what it should. The part
+# 'control' walks through the app in emulators that draw the other way whatever happened before: it is written down
+# and counts for nothing, neither for the run nor against it.
 set -u
 APP=com.tokyonasu.viewerduo
 APK=android/app/build/outputs/apk/debug/app-debug.apk
@@ -22,6 +29,9 @@ SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
 AVDS="${ANDROID_AVD_HOME:-$HOME/.android/avd}"
 export ANDROID_AVD_HOME="$AVDS"
 OPTIONS="${EMULATOR_OPTIONS:--no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none}"
+# The other way an emulator can draw without a graphics chip: OpenGL done by ANGLE on SwiftShader's newer program.
+OTHER_GPU=swangle_indirect
+OTHER_WAY="${OPTIONS/swiftshader_indirect/$OTHER_GPU}"
 PARTS="${*:-pictures start reading files}"
 mkdir -p "$OUT"
 # Nothing asked of the telephone here takes a minute, and nothing may wait for ever for one that has stopped answering.
@@ -32,13 +42,18 @@ born=1          # emulators so far; the first is the workflow's
 EMULATOR_SAID=  # where an emulator started here writes what it has to say (the first one writes into the log itself)
 wrong=0         # parts in which the app did not do what it should
 lost=0          # parts that could not be done because the emulator stopped answering twice
-examined=0      # emulators that fell over and were looked into
+examined=0      # emulators that fell over, and how many of them drew the usual way and the other way
+fell_usual=0
+fell_other=0
+drawing=usual   # how the emulator that runs now draws: the usual way or the other
 
 telephone() { timeout 20 "$ADB" get-state 2>&1 | head -n 1; }
 emulator_runs() { pgrep -f qemu-system > /dev/null; }
 
-# Sends the emulator home and starts a new one with the same telephone in it.
+# Sends the emulator home and starts a new one with the same telephone in it: new_emulator [options, if not the usual]
 new_emulator() {
+  local options="${1:-$OPTIONS}"
+  if [ "$options" = "$OPTIONS" ]; then drawing=usual; else drawing=other; fi
   timeout 20 "$ADB" shell sync > /dev/null 2>&1
   timeout 20 "$ADB" emu kill > /dev/null 2>&1
   for _ in $(seq 40); do emulator_runs || break; sleep 1; done
@@ -48,20 +63,25 @@ new_emulator() {
   born=$((born + 1))
   EMULATOR_SAID="$OUT/emulator-$born.txt"
   # shellcheck disable=SC2086
-  nohup "$SDK/emulator/emulator" -port 5554 -avd test $OPTIONS > "$EMULATOR_SAID" 2>&1 &
-  local began
+  nohup "$SDK/emulator/emulator" -port 5554 -avd test $options > "$EMULATOR_SAID" 2>&1 &
+  local began waited
   began=$(date +%s)
-  timeout 120 "$ADB" wait-for-device
   until [ "$(timeout 10 "$ADB" shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = "1" ]; do
-    if [ $(($(date +%s) - began)) -gt 240 ]; then
-      echo "---- a new emulator (number $born) did not come up within four minutes; the last it said ----"
+    waited=$(($(date +%s) - began))
+    # One that will not start with these options says so and leaves; that need not be waited for.
+    if [ $waited -gt 240 ] || { [ $waited -gt 20 ] && ! emulator_runs; }; then
+      echo "---- a new emulator (number $born, started with: $options) was not there after $waited s; it is $(emulator_runs && echo "still running" || echo gone); the last it said ----"
       tail -n 40 "$EMULATOR_SAID" | cut -c1-300
       return 1
     fi
     sleep 2
   done
   adb shell input keyevent 82
-  echo "---- a new emulator (number $born) was there after $(($(date +%s) - began)) s ----"
+  echo "---- a new emulator (number $born) was there after $(($(date +%s) - began)) s; it draws with: $(drawn_with) ----"
+}
+# What an emulator started here said it draws with.
+drawn_with() {
+  grep -E "emuglConfig_init|Graphics Adapter Android|Graphics API Version" "$EMULATOR_SAID" 2> /dev/null | sed -E 's/^[A-Z]+ +\| +//' | paste -sd ';' | cut -c1-300
 }
 
 # start <extras...>: the app from cold, showing what the extras ask for.
@@ -152,15 +172,23 @@ last_words() {
 }
 
 # What the machine kept of an emulator that fell over: what struck it, where it stood then and what it was in the
-# middle of. Its memory is some gigabytes: it is looked into for the first two that fall in a run, and kept for none.
+# middle of. Its memory is some gigabytes: it is looked into for the first two that fall in a run of those that draw
+# the usual way, and the first two of those that draw the other way, and kept for none.
 post_mortem() {
-  local core=/var/tmp/fallen.core exe room
+  local core=/var/tmp/fallen.core exe room fell
   # The machine writes that memory down before it says anything about it; that takes half a minute.
   for _ in $(seq 45); do pgrep -f systemd-coredump > /dev/null || break; sleep 2; done
   echo "---- what the machine kept of what fell over ----"
   sudo -n coredumpctl --no-pager -1 info 2> /dev/null | grep -vE "^ +Module " | head -n 30 | cut -c1-220
   examined=$((examined + 1))
-  if [ $examined -le 2 ]; then
+  if [ $drawing = usual ]; then
+    fell_usual=$((fell_usual + 1))
+    fell=$fell_usual
+  else
+    fell_other=$((fell_other + 1))
+    fell=$fell_other
+  fi
+  if [ $fell -le 2 ]; then
     exe="$(sudo -n coredumpctl --no-pager -1 info 2> /dev/null | awk '$1 == "Executable:" {print $2; exit}')"
     room=$(df -BG --output=avail /var/tmp 2> /dev/null | tail -n 1 | tr -dc 0-9)
     command -v gdb > /dev/null || { sudo -n apt-get update -qq; sudo -n apt-get install -y -qq gdb; } > /dev/null 2>&1
@@ -169,14 +197,22 @@ post_mortem() {
       sudo -n chmod a+r "$core"
       timeout 300 gdb -q -batch -nx -iex "set debuginfod enabled off" -iex "set pagination off" -iex "set width 0" "$exe" "$core" \
         -ex "echo ==== struck by\n" -ex "p \$_siginfo.si_signo" -ex "p \$_siginfo.si_code" -ex "p/x \$_siginfo._sifields._sigfault.si_addr" \
-        -ex "echo ==== where it stood\n" -ex "info registers rip rsp rbp rax rbx rcx rdx rsi rdi r8 r9 r12 r13 r14 r15" -ex "x/6i \$pc" \
-        -ex "echo ==== how it had come there, as the debugger sees it\n" -ex "bt 30" \
+        -ex "echo ==== where it stood\n" -ex "info registers rip rsp rbp rax rbx rcx rdx rsi rdi r8 r9 r10 r11 r12 r13 r14 r15" -ex "x/28i \$pc" \
+        -ex "echo ==== how it had come there, as the debugger sees it\n" -ex "bt 12" \
+        -ex "echo ==== the numbers that picture was drawn with, around the place it wanted to read (rows of nothing left out)\n" -ex "x/432fw \$rcx + 0x180f0" \
+        -ex "echo ==== what lay on its stack, as numbers\n" -ex "x/448fw \$sp" \
         -ex "echo ==== its stack\n" -ex "x/160gx \$sp" 2>&1 \
         | grep -vE "^\[New LWP|^warning: |^Reading symbols|^\(No debugging symbols|^Missing separate|^Try: |^Download failed|^\[Thread debugging|^Using host libthread" \
         | cut -c1-230 > "$OUT/fallen-$examined.txt"
-      sed '/^==== its stack/,$d' "$OUT/fallen-$examined.txt" | head -n 90
+      # Of the rows of numbers only those are shown that hold a number as pictures are drawn with: not nothing, and
+      # not the halves of a place in memory read as a number.
+      sed '/^==== its stack/,$d' "$OUT/fallen-$examined.txt" \
+        | awk '/^0x[0-9a-f]+[^:]*:/ { keep = 0; for (i = 2; i <= NF; i++) { if ($i ~ /nan|inf/) continue; v = $i + 0; if (v < 0) v = -v; if (v >= 0.0001 && v <= 1000000) keep = 1 }; if (!keep) next } { print }' \
+        | head -n 300
       echo "==== where that is, and what lies on its stack that is a place in a program"
-      python3 "$HERE/stack_places.py" "$MAPS" < "$OUT/fallen-$examined.txt" | head -n 80
+      python3 "$HERE/stack_places.py" "$MAPS" < "$OUT/fallen-$examined.txt" 2> /dev/null | head -n 100
+      echo "==== the shaders in its memory that take an entry of a list by a number they work out as they run"
+      timeout 240 python3 "$HERE/core_shaders.py" "$core" | head -n 240 | cut -c1-230
     else
       echo "(not looked into: its program '$exe', ${room:-?} GB of room, a debugger: $(command -v gdb || echo none))"
     fi
@@ -249,11 +285,16 @@ take_pictures() {
   fi
 }
 
-# One part of the walk (walk.py), in a new emulator.
+# One part of the walk (walk.py), in a new emulator; in up to three, the third one drawing another way.
 walk() {
-  local part=$1 how=gone walked state
-  for attempt in 1 2; do
-    if ! new_emulator; then continue; fi
+  local part=$1 how=gone walked state way
+  for attempt in 1 2 3; do
+    way=
+    if [ $attempt -eq 3 ]; then
+      echo "::warning::The emulator stopped answering twice during the part '$part' of the walk. The part is walked a third time, in an emulator that draws another way ($OTHER_GPU)."
+      way="$OTHER_WAY"
+    fi
+    if ! new_emulator "$way"; then continue; fi
     listen
     python3 "$HERE/walk.py" "$OUT" "$part"
     walked=$?
@@ -278,42 +319,53 @@ walk() {
       break
     fi
     last_words
-    if [ $attempt -eq 1 ]; then
-      echo "::warning::The emulator stopped answering during the part '$part' of the walk. That says nothing about the app; the part is walked again in a new emulator."
+    if [ $attempt -lt 3 ]; then
+      if [ $attempt -eq 1 ]; then
+        echo "::warning::The emulator stopped answering during the part '$part' of the walk. That says nothing about the app; the part is walked again in a new emulator."
+      fi
       # Pictures of a part that was broken off are kept, but not among those of the walk that counts.
       mkdir -p "$OUT/broken-off"
       find "$OUT" -maxdepth 1 -name "walk_*.png" -newer "$MARK" -exec mv {} "$OUT/broken-off/" \;
     fi
   done
-  echo "$part: $how" >> "$OUT/walk.result"
+  if [ $how != gone ] && [ -n "$way" ]; then
+    echo "$part: $how, in an emulator that draws with $OTHER_GPU; two that draw the usual way fell over" >> "$OUT/walk.result"
+  else
+    echo "$part: $how" >> "$OUT/walk.result"
+  fi
   case $how in
     failed) echo "::error::The part '$part' of the walk through the app failed"; wrong=$((wrong + 1)) ;;
-    gone) echo "::error::The emulator stopped answering twice during the part '$part' of the walk"; lost=$((lost + 1)) ;;
+    gone) echo "::error::No emulator lived through the part '$part' of the walk: not two that draw the usual way, and not one that draws with $OTHER_GPU"; lost=$((lost + 1)) ;;
   esac
 }
 
-# A look into what the emulator falls over from (see Smoothing in CurlRenderer.kt): the books of the part 'files' once
-# more, in a new emulator, with the pages' edges smoothed as they are on a telephone. What happens is written down
-# and counts for nothing, neither for the run nor against it.
+# A look at the other way of drawing (see the first lines): the parts 'files' and 'reading' once more, each in a new
+# emulator that draws with $OTHER_GPU. What happens is written down and counts for nothing.
 control() {
-  local walked state
-  if ! new_emulator; then
-    echo "---- control: no emulator came ----"
-    return
-  fi
+  local part walked state
+  echo "---- control: what this emulator has to draw with ----"
+  ls "$SDK/emulator/lib64" 2> /dev/null | grep -iE "gles|vulkan|angle|swiftshader|lavapipe" | paste -sd ' ' | cut -c1-400
+  ls "$SDK/emulator/lib64/vulkan" 2> /dev/null | paste -sd ' ' | cut -c1-400
   mkdir -p "$OUT/control"
-  listen
-  WALK_SMOOTH=on python3 "$HERE/walk.py" "$OUT/control" files
-  walked=$?
-  hush
-  state="$(telephone)"
-  awk '!seen[$0]++' "$SAID" | grep -E " (V|D|I|W|E)/ViewerDUO|E/AndroidRuntime" | sed -E 's/^[0-9-]+ //' | tail -n 30 | cut -c1-260
-  if [ $walked -eq 2 ] || [ "$state" != "device" ]; then
-    echo "---- control: with the edges smoothed the emulator fell over (the walk ended with $walked; the telephone: $state) ----"
-    last_words
-  else
-    echo "---- control: with the edges smoothed the emulator lived through the part (the walk ended with $walked) ----"
-  fi
+  for part in files reading; do
+    if ! new_emulator "$OTHER_WAY"; then
+      echo "---- control ($part): no emulator came that draws with $OTHER_GPU ----"
+      return
+    fi
+    listen
+    python3 "$HERE/walk.py" "$OUT/control" "$part"
+    walked=$?
+    hush
+    state="$(telephone)"
+    awk '!seen[$0]++' "$SAID" | grep -E " (V|D|I|W|E)/ViewerDUO|E/AndroidRuntime" | sed -E 's/^[0-9-]+ //' | tail -n 30 | cut -c1-260
+    if [ $walked -eq 2 ] || [ "$state" != "device" ]; then
+      echo "---- control ($part): drawing with $OTHER_GPU the emulator fell over (the walk ended with $walked; the telephone: $state) ----"
+      last_words
+    else
+      echo "---- control ($part): drawing with $OTHER_GPU the emulator lived through the part (the walk ended with $walked) ----"
+      if [ $walked -ne 0 ]; then python3 "$HERE/print_shots.py" "$OUT/control" walk_failed "$MARK"; fi
+    fi
+  done
 }
 
 adb install -r "$APK" || { echo "::error::The app could not be installed"; exit 1; }
@@ -333,7 +385,7 @@ for part in $PARTS; do
   esac
 done
 
-echo "---- emulators used: $born; parts in which the app failed: $wrong; parts lost to an emulator: $lost ----"
+echo "---- emulators used: $born; fell over: $fell_usual that drew the usual way, $fell_other that drew with $OTHER_GPU; parts in which the app failed: $wrong; parts lost to an emulator: $lost ----"
 cat "$OUT/walk.result" 2> /dev/null
 if [ $wrong -gt 0 ]; then exit 1; fi
 if [ $lost -gt 0 ]; then exit 3; fi

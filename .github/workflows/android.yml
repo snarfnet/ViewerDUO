@@ -26,7 +26,7 @@ jobs:
   app:
     name: android (build, pictures, walk)
     runs-on: ubuntu-latest
-    timeout-minutes: 70
+    timeout-minutes: 85
     env:
       # How every emulator of this job is started: the first by the step below, the others by the script it runs.
       EMULATOR_OPTIONS: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
