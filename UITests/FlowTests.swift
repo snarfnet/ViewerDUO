@@ -22,7 +22,10 @@ final class FlowTests: XCTestCase {
     /// Whatever is held against a test leaves a picture of the screen as it was at that moment, and its words in the
     /// log: not all of it fails the test, and what does not is otherwise never seen.
     override func record(_ issue: XCTIssue) {
-        print("ISSUE \(issue.type.rawValue) \(issue.compactDescription)")
+        // With the name of the test, and with what the system adds about where it came from: a warning of the app's
+        // own (it publishes changes while its views are being made, say) is only worth having if it can be found.
+        let more = (issue.detailedDescription ?? "").replacingOccurrences(of: "\n", with: " ⏎ ").prefix(700)
+        print("ISSUE \(name) \(issue.type.rawValue) \(issue.compactDescription)\(more.isEmpty ? "" : " — \(more)")")
         if !pictured, issues < 3 {
             issues += 1
             keep(XCUIScreen.main.screenshot(), "issue")
@@ -89,6 +92,33 @@ final class FlowTests: XCTestCase {
     }
 
     private func at(_ x: Double, _ y: Double) -> XCUICoordinate { paper.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)) }
+
+    /// Draws a list up or down, slowly and by a measured stretch, until `element` stands well inside the screen:
+    /// only there is a tap on it a tap on it. A quick swipe throws a list as far as it will go, and a row that has
+    /// run under the bar at the top still has a place, where a tap then meets whatever lies over it.
+    private func bringIntoReach(_ element: XCUIElement, _ what: String) {
+        XCTAssertTrue(element.waitForExistence(timeout: 10), "no \(what)")
+        let window = app.windows.firstMatch
+        for _ in 0..<14 {
+            guard element.exists else { break }
+            let screen = window.frame, frame = element.frame
+            let off = frame.midY - screen.midY
+            if abs(off) < screen.height * 0.22 {
+                if element.isHittable { return }
+                // In its place, but something is still on its way: a sheet rising, a list coming to rest.
+                RunLoop.current.run(until: Date().addingTimeInterval(0.7))
+                continue
+            }
+            let by = min(max(off, -screen.height * 0.3), screen.height * 0.3)
+            // Taken by the names at the left of the rows: a finger set on a slider would move the slider.
+            let hold = window.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5 + by / screen.height / 2))
+            hold.press(forDuration: 0.08, thenDragTo: hold.withOffset(CGVector(dx: 0, dy: -by)), withVelocity: .slow, thenHoldForDuration: 0.4)
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        }
+        pictured = true
+        snap("out_of_reach")
+        XCTFail("could not bring \(what) into reach: \(element.exists ? "\(element.frame)" : "it is gone")")
+    }
 
     private func open(_ title: String) {
         tap(title)
@@ -337,20 +367,11 @@ final class FlowTests: XCTestCase {
             XCTAssertTrue(settings.waitForExistence(timeout: 6), "no settings in the menu")
             settings.tap()
             let hand = app.switches.matching(NSPredicate(format: "label CONTAINS %@", "手でめくる")).firstMatch
-            for _ in 0..<8 where !(hand.exists && hand.isHittable) { app.swipeUp() }
-            XCTAssertTrue(hand.exists, "no switch for the hand in the settings")
-            // What can be hit is not yet in reach: with only its upper edge on the screen, a tap on its middle falls
-            // below the glass. The list is drawn up until the switch stands well inside.
-            let window = app.windows.firstMatch
-            let floor = window.frame.maxY - 110
-            for _ in 0..<4 where hand.frame.midY > floor {
-                window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62))
-                    .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)))
-                RunLoop.current.run(until: Date().addingTimeInterval(0.8))
-            }
-            if !on { snap("switch") }
+            bringIntoReach(hand, "switch for the hand in the settings")
+            snap(on ? "switch_back" : "switch")
             if (hand.value as? String == "1") != on { hand.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap() }
-            wait("the switch to go \(on ? "on" : "off")") { (hand.value as? String == "1") == on }
+            // Asked only of a switch that is there: should the tap have sent the settings away, the wait says so.
+            wait("the switch to go \(on ? "on" : "off")") { hand.exists && (hand.value as? String == "1") == on }
             tap("完了")
             wait("the settings to close") { !hand.exists }
         }

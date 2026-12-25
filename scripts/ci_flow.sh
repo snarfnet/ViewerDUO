@@ -29,8 +29,21 @@ for TRY in 1 2; do
   echo "the tests did not come up, try $TRY"
 done
 echo "tested after $SECONDS s"
-grep -E "error:|Test Case|^AUDIT|^STUCK|^ISSUE|^NOT FETCHED|^NO MENU|Executed [0-9]" flow.log | grep -v "/SourcePackages/" | sort -u -s -k1,1000 | cut -c1-400 || true
+grep -E "error:|Test Case|^AUDIT|^STUCK|^ISSUE|^NOT FETCHED|^NO MENU|Executed [0-9]" flow.log | grep -v "/SourcePackages/" | sort -u -s -k1,1000 | cut -c1-900 || true
 if [ "$STATUS" != 0 ]; then tail -40 flow.log | cut -c1-400; fi
+# What a test that failed did, step by step, up to where it failed: a picture of the end does not say how it got there.
+python3 - <<'PY'
+import re
+lines = open("flow.log", errors="replace").read().splitlines()
+began = None
+for i, line in enumerate(lines):
+    if re.search(r"Test Case '.*' started", line): began = i
+    if re.search(r"Test Case '.*' failed", line) and began is not None:
+        steps = [x.rstrip() for x in lines[began:i] if re.match(r"\s+t =\s", x)]
+        print("STEPS of " + line.strip()[:160])
+        for x in steps[-110:]: print("STEPS " + x[:220])
+        began = None
+PY
 for R in $(ls -t ~/Library/Logs/DiagnosticReports/ViewerDUO*.ips 2>/dev/null | head -2); do head -c 6000 "$R"; echo; done
 
 rm -rf build/pictures
