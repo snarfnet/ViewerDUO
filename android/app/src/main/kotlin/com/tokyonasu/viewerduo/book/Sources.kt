@@ -99,6 +99,21 @@ class TextSource(private val title: String, private val chapters: List<ChapterTe
         return bitmap
     }
 
+    /**
+     * The head of a page: as much of it as a picture of this many pixels holds, the page as wide as the picture. For
+     * a sample of the letters where no book lies open.
+     */
+    fun head(page: Int, width: Int, height: Int, look: Look): Bitmap? {
+        val p = pages ?: return null
+        if (page !in 0 until p.pageCount) return null
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val dots = (width / p.pageSize.width).toFloat()
+        canvas.scale(dots, dots)
+        drawer.draw(canvas, p.layout(page), look.paper)
+        return bitmap
+    }
+
     override fun contents(): List<Pair<String, Int>> = pages?.contents ?: emptyList()
 
     override fun place(page: Int): Int = pages?.offset(page) ?: 0

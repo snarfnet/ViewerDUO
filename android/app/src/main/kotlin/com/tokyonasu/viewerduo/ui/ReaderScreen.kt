@@ -22,12 +22,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -57,7 +54,6 @@ import com.tokyonasu.viewerduo.core.Book
 import com.tokyonasu.viewerduo.core.BookKind
 import com.tokyonasu.viewerduo.core.Desk
 import com.tokyonasu.viewerduo.core.L10n
-import com.tokyonasu.viewerduo.core.Paper
 import com.tokyonasu.viewerduo.data.Library
 import com.tokyonasu.viewerduo.data.Prefs
 import com.tokyonasu.viewerduo.gl.CurlView
@@ -364,14 +360,7 @@ private fun AutoPanel(desk: Desk, prefs: Prefs, turning: Boolean, start: (Int) -
                 Label(AutoPace.every(seconds), desk, 18, weight = FontWeight.SemiBold)
                 Label(L10n.t("1ページにかける時間。＋と－で好きな長さに。", "The time each page stays. Set any length with + and −."), desk, 12, 0.6f)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                RepeatButton(desk, L10n.t("短くする", "Shorter"), Glyph.MINUS, enabled = seconds > AutoPace.SHORTEST) {
-                    prefs.change { it.copy(autoSeconds = AutoPace.step(it.autoSeconds, -1)) }
-                }
-                RepeatButton(desk, L10n.t("長くする", "Longer"), Glyph.PLUS, enabled = seconds < AutoPace.LONGEST) {
-                    prefs.change { it.copy(autoSeconds = AutoPace.step(it.autoSeconds, 1)) }
-                }
-            }
+            PaceSteps(desk, prefs)
         }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             for (s in AutoPace.usual) {
@@ -387,41 +376,17 @@ private fun AutoPanel(desk: Desk, prefs: Prefs, turning: Boolean, start: (Int) -
     }
 }
 
-/** Paper, letters, the direction of writing, the desk: chosen while the page is looked at. */
+/**
+ * Paper, letters, the direction of writing, the desk: chosen while the page is looked at. All but the direction is
+ * chosen for every book, and can be chosen at the shelf as well.
+ */
 @Composable
 private fun LookPanel(desk: Desk, prefs: Prefs, book: Book, library: Library) {
     val c = prefs.choices
-    val isText = book.bookKind == BookKind.TEXT
     Label(L10n.t("表示と設定", "Look and settings"), desk, 17, weight = FontWeight.SemiBold)
-    Group(desk, L10n.t("紙", "Paper")) {
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            for (p in Paper.entries) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Box(
-                        Modifier.size(42.dp).clip(CircleShape).background(p.background.color())
-                            .border(if (p == c.paper) 2.4.dp else 0.6.dp, if (p == c.paper) desk.accentColor else desk.inkColor.copy(alpha = 0.3f), CircleShape)
-                            .clickable(role = Role.RadioButton) { prefs.change { it.copy(paper = p) } }.semantics { contentDescription = p.title },
-                        contentAlignment = Alignment.Center,
-                    ) { Text(L10n.t("あ", "A"), color = p.text.color(), fontSize = 16.sp, fontFamily = FontFamily.Serif) }
-                    Label(p.title, desk, 10, if (p == c.paper) 0.95f else 0.6f, lines = 1)
-                }
-            }
-        }
-    }
-    if (isText) {
-        Group(desk, L10n.t("文字", "Letters")) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Label(L10n.t("文字の大きさ", "Size"), desk, 15, modifier = Modifier.weight(1f))
-                RepeatButton(desk, L10n.t("文字を小さく", "Smaller letters"), Glyph.MINUS, enabled = c.fontSize > Prefs.SIZES.start) {
-                    prefs.change { it.copy(fontSize = (it.fontSize - 1).coerceIn(Prefs.SIZES)) }
-                }
-                Label("${c.fontSize.roundToInt()}", desk, 17, weight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 14.dp))
-                RepeatButton(desk, L10n.t("文字を大きく", "Larger letters"), Glyph.PLUS, enabled = c.fontSize < Prefs.SIZES.endInclusive) {
-                    prefs.change { it.copy(fontSize = (it.fontSize + 1).coerceIn(Prefs.SIZES)) }
-                }
-            }
-            Dial(desk, L10n.t("行間", "Line spacing"), c.lineSpacing, Prefs.SPACINGS) { v -> prefs.change { it.copy(lineSpacing = v) } }
-            Dial(desk, L10n.t("余白", "Margins"), c.margin, Prefs.MARGINS) { v -> prefs.change { it.copy(margin = v) } }
+    PaperGroup(desk, prefs)
+    if (book.bookKind == BookKind.TEXT) {
+        LettersGroup(desk, prefs) {
             Toggle(
                 desk, L10n.t("縦書き", "Vertical writing"), L10n.t("この本を、右から左へ進む縦の行で組みます。", "Sets this book in columns that run from right to left."),
                 book.vertical ?: c.vertical,
@@ -434,35 +399,6 @@ private fun LookPanel(desk: Desk, prefs: Prefs, book: Book, library: Library) {
             }
         }
     }
-    Group(desk, L10n.t("めくり", "Turning")) {
-        Toggle(
-            desk, L10n.t("手でめくる", "A hand turns the page"),
-            L10n.t("端をたたいたときと自動めくりのときに、手があらわれてページをめくります。", "When you tap an edge, and when pages turn themselves, a hand comes and turns the page."),
-            c.hand,
-        ) { on -> prefs.change { it.copy(hand = on) } }
-        Toggle(desk, L10n.t("ページの厚み", "Thickness of the book"), null, c.stack) { on -> prefs.change { it.copy(stack = on) } }
-        Toggle(
-            desk, L10n.t("音量ボタンでめくる", "Volume buttons turn pages"),
-            L10n.t("本を開いている間、音量を下げるボタンで次のページへ、上げるボタンで前のページへ進みます。", "While a book is open, volume down goes to the next page and volume up to the one before."),
-            c.volumeKeys,
-        ) { on -> prefs.change { it.copy(volumeKeys = on) } }
-    }
+    TurningGroup(desk, prefs)
     Group(desk, L10n.t("机", "Desk")) { Row(Modifier.horizontalScroll(rememberScrollState())) { DeskChoice(desk, prefs) } }
-}
-
-/** A track that sets the pages anew only when the finger lets go: a long book is not set thirty times a second. */
-@Composable
-private fun Dial(desk: Desk, title: String, value: Double, range: ClosedFloatingPointRange<Double>, set: (Double) -> Unit) {
-    var moving by remember { mutableStateOf<Float?>(null) }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Label(title, desk, 15, modifier = Modifier.width(108.dp), lines = 1)
-        Track(
-            desk, title, moving ?: value.toFloat(), range.start.toFloat()..range.endInclusive.toFloat(), Modifier.weight(1f),
-            onChange = { moving = it },
-            onDone = {
-                moving?.let { set((it * 20).roundToInt() / 20.0) }
-                moving = null
-            },
-        )
-    }
 }

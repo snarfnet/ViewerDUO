@@ -76,6 +76,9 @@ import com.tokyonasu.viewerduo.core.Desk
 import com.tokyonasu.viewerduo.core.Rgb
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 fun Rgb.color(alpha: Float = 1f) = Color(r.toFloat(), g.toFloat(), b.toFloat(), alpha)
 
@@ -93,7 +96,7 @@ val Desk.glass: Color
 val Desk.sheet: Color get() = glass.copy(alpha = 1f)
 
 /** The small pictures on buttons. Drawn here rather than borrowed, so that they are all of one hand. */
-enum class Glyph { BACK, LIST, TIMER, PLUS, MINUS, PLAY, PAUSE, STOP, CLOSE, TRASH, INFO, LENS }
+enum class Glyph { BACK, LIST, TIMER, PLUS, MINUS, PLAY, PAUSE, STOP, CLOSE, TRASH, INFO, LENS, GEAR }
 
 private fun DrawScope.glyph(g: Glyph, color: Color) {
     val s = size.minDimension / 24f
@@ -145,6 +148,16 @@ private fun DrawScope.glyph(g: Glyph, color: Color) {
             line(15f, 15f, 19.8f, 19.8f)
             line(7.8f, 10.4f, 13f, 10.4f)
             line(10.4f, 7.8f, 10.4f, 13f)
+        }
+        Glyph.GEAR -> {
+            // A wheel with eight teeth, cut square: round ones would make a sun of it.
+            drawCircle(color, 5.4f * s, Offset(12f * s, 12f * s), style = Stroke(2.2f * s))
+            for (tooth in 0 until 8) {
+                val a = tooth * PI / 4
+                val x = cos(a).toFloat()
+                val y = sin(a).toFloat()
+                drawLine(color, Offset((12f + x * 6.3f) * s, (12f + y * 6.3f) * s), Offset((12f + x * 9.5f) * s, (12f + y * 9.5f) * s), 2.6f * s, StrokeCap.Butt)
+            }
         }
     }
 }
@@ -269,10 +282,12 @@ fun Toggle(desk: Desk, title: String, hint: String? = null, checked: Boolean, on
 
 /**
  * A sheet that comes up from below over a darkened page, as wide as a hand's reach on a large screen. A tap beside it
- * sends it away.
+ * sends it away. What is given as its [head] stays where it is while the rest is drawn up beneath it.
  */
 @Composable
-fun BoxScope.Sheet(desk: Desk, visible: Boolean, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+fun BoxScope.Sheet(
+    desk: Desk, visible: Boolean, onClose: () -> Unit, head: (@Composable ColumnScope.() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit,
+) {
     AnimatedVisibility(visible, Modifier.fillMaxSize(), enter = fadeIn(tween(160)), exit = fadeOut(tween(200))) {
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.28f)).clickable(remember { MutableInteractionSource() }, null, onClick = onClose))
     }
@@ -285,15 +300,27 @@ fun BoxScope.Sheet(desk: Desk, visible: Boolean, onClose: () -> Unit, content: @
                 Modifier.widthIn(max = 520.dp).fillMaxWidth().fillMaxHeight(0.78f).padding(top = 30.dp),
                 verticalArrangement = Arrangement.Bottom,
             ) {
-                Column(
-                    Modifier.clip(RoundedCornerShape(28.dp)).background(desk.sheet).border(0.6.dp, desk.inkColor.copy(alpha = 0.12f), RoundedCornerShape(28.dp))
-                        // Taps on the sheet itself are the sheet's own.
-                        .clickable(remember { MutableInteractionSource() }, null) {}
-                        .verticalScroll(rememberScrollState()).padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    Box(Modifier.align(Alignment.CenterHorizontally).width(38.dp).height(4.dp).clip(CircleShape).background(desk.inkColor.copy(alpha = 0.25f)))
-                    content()
+                val sheet = Modifier.clip(RoundedCornerShape(28.dp)).background(desk.sheet).border(0.6.dp, desk.inkColor.copy(alpha = 0.12f), RoundedCornerShape(28.dp))
+                    // Taps on the sheet itself are the sheet's own.
+                    .clickable(remember { MutableInteractionSource() }, null) {}
+                val grip = Modifier.width(38.dp).height(4.dp).clip(CircleShape).background(desk.inkColor.copy(alpha = 0.25f))
+                if (head == null) {
+                    Column(sheet.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Box(grip.align(Alignment.CenterHorizontally))
+                        content()
+                    }
+                } else {
+                    Column(sheet) {
+                        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            Box(grip.align(Alignment.CenterHorizontally))
+                            head()
+                        }
+                        // As tall as what is in it, and no taller than the room the head leaves.
+                        Column(
+                            Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp), content = content,
+                        )
+                    }
                 }
             }
         }

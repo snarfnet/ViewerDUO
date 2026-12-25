@@ -47,6 +47,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -191,15 +192,17 @@ private fun kindName(book: Book): String = when (book.bookKind) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ShelfScreen(
-    library: Library, prefs: Prefs, busy: Boolean, problem: String?, onProblemSeen: () -> Unit, onOpen: (Book) -> Unit, onAdd: () -> Unit,
+    library: Library, prefs: Prefs, busy: Boolean, problem: String?, demo: Demo?, onProblemSeen: () -> Unit, onOpen: (Book) -> Unit, onAdd: () -> Unit,
 ) {
     val desk = prefs.choices.desk
     val shelf = library.shelf
     var leaving by remember { mutableStateOf<Book?>(null) }
     var about by remember { mutableStateOf(false) }
-    BackHandler(enabled = leaving != null || about) {
+    var settings by remember { mutableStateOf(demo?.shot == "settings") }
+    BackHandler(enabled = leaving != null || about || settings) {
         leaving = null
         about = false
+        settings = false
     }
     Box(Modifier.fillMaxSize()) {
         DeskBackground(desk)
@@ -215,7 +218,12 @@ fun ShelfScreen(
                         Text("Viewer DUO", color = desk.inkColor, fontSize = 30.sp, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold)
                         Label(L10n.t("${shelf.books.size}冊の本棚", if (shelf.books.size == 1) "1 book on the shelf" else "${shelf.books.size} books on the shelf"), desk, 13, 0.65f)
                     }
-                    GlyphButton(desk, L10n.t("このアプリについて", "About this app"), Glyph.INFO) { about = true }
+                    // What is chosen once for every book is chosen here as well as inside a book: no book has to
+                    // be opened for it.
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        GlyphButton(desk, L10n.t("設定", "Settings"), Glyph.GEAR) { settings = true }
+                        GlyphButton(desk, L10n.t("このアプリについて", "About this app"), Glyph.INFO) { about = true }
+                    }
                 }
             }
             shelf.current?.let { book ->
@@ -291,13 +299,24 @@ fun ShelfScreen(
             Label(problem ?: "", desk, 15)
             Chip(desk, L10n.t("わかりました", "All right"), true, onProblemSeen)
         }
-        Sheet(desk, about, { about = false }) { About(desk, prefs) }
+        Sheet(desk, about, { about = false }) { About(desk) }
+        // No page is to be seen from the shelf, so a sample of one stands at the head of the choices and stays there
+        // while they are drawn up beneath it. On a screen too low for that (a telephone held sideways) it goes up
+        // with them.
+        val tall = LocalConfiguration.current.screenHeightDp >= 600
+        Sheet(
+            desk, settings, { settings = false },
+            head = {
+                Label(L10n.t("設定", "Settings"), desk, 17, weight = FontWeight.SemiBold)
+                if (tall) SamplePage(desk, prefs.choices, 150.dp)
+            },
+        ) { SettingsPanel(desk, prefs, withSample = !tall) }
     }
 }
 
-/** What the app is, the desk to choose, and whose work is in it. */
+/** What the app is, and whose work is in it. */
 @Composable
-private fun About(desk: Desk, prefs: Prefs) {
+private fun About(desk: Desk) {
     Text("Viewer DUO", color = desk.inkColor, fontSize = 22.sp, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold)
     Label(
         L10n.t(
@@ -306,7 +325,6 @@ private fun About(desk: Desk, prefs: Prefs) {
         ),
         desk, 13, 0.75f,
     )
-    Group(desk, L10n.t("机", "Desk")) { DeskChoice(desk, prefs) }
     Group(desk, L10n.t("ライセンス", "Licences")) {
         Label(
             L10n.t("ページをめくる手は、次の3Dモデルから描いたものです。", "The hand that turns the pages was drawn from this 3D model:") +

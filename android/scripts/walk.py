@@ -2,8 +2,9 @@
 
 The walk has three parts, each of which begins on a new reader's telephone and can be walked by itself:
   start    the app from cold, again and again: it must come every time
-  reading  the guide from a new shelf: pages turned by a tap and by a finger drawn across them, the time a page stays,
-           pages that turn themselves with the hand and without it, place and choices kept after the app was closed
+  reading  the settings at the shelf, with no book open; then the guide from a new shelf: pages turned by a tap and by
+           a finger drawn across them, the time a page stays, pages that turn themselves with the hand and without
+           it, place and choices kept after the app was closed
   files    books handed over by another app (a text in Shift_JIS, a PDF, pictures in archives), one of them taken
            down from the shelf again, and a file that is no book
 
@@ -829,6 +830,92 @@ def volume_buttons(w, h, at):
     check(wait_for_page(at, 6) == at, "and the one for more turns back")
 
 
+def sample_looks():
+    """The sample of a page at the head of the shelf's settings, as a reader sees it: how light its paper is (0 to
+    255) and how much of it differs from the paper, which is what is printed on it. None if it is not on the screen
+    or the picture cannot be read here."""
+    node = find(screen(), desc="見本")
+    if node is None:
+        return None
+    try:
+        import io
+        from PIL import Image
+        picture = Image.open(io.BytesIO(adb("exec-out", "screencap", "-p", binary=True))).convert("L")
+        x1, y1, x2, y2 = box(node)
+        counted = picture.crop((x1 + 10, y1 + 10, x2 - 10, y2 - 10)).histogram()
+        paper = max(range(256), key=lambda light: counted[light])
+        printed = sum(n for light, n in enumerate(counted) if abs(light - paper) > 70) / max(1, sum(counted))
+        return paper, printed
+    except Exception as problem:
+        print(f"      (the picture of the sample could not be read: {problem!r})")
+        return None
+
+
+def draw_up(w, h):
+    """Draws what lies in a sheet further up, by the words at its left edge: nothing there takes a finger for itself."""
+    adb("shell", "input", "swipe", str(int(w * 0.12)), str(int(h * 0.86)), str(int(w * 0.12)), str(int(h * 0.5)), "400")
+    time.sleep(1.2)
+
+
+def shelf_settings(w, h):
+    """What is chosen once for every book can be chosen at the shelf, with no book open: a reader does not have to
+    open one to find it. A sample of a page shows what the choices make of it."""
+    if not tap_on("the button for the settings, at the shelf", desc="設定"):
+        return
+    nodes = screen()
+    check(find(nodes, text="設定") is not None, "the shelf brings up the settings, with no book open")
+    check(find(nodes, desc="見本") is not None, "a sample of a page stands at their head", said(find(nodes, desc="見本")))
+    seen = sample_looks()
+    if seen is not None:
+        check(seen[0] > 200 and seen[1] > 0.01, "the sample is printed on the cream paper a new reader has", f"paper {seen[0]} of 255, printed {seen[1]:.3f}")
+    if tap_on("the night paper", wait=2.5, desc="夜間"):
+        seen = sample_looks()
+        if seen is not None:
+            check(seen[0] < 90 and seen[1] > 0.01, "on night paper the sample is printed light on dark", f"paper {seen[0]} of 255, printed {seen[1]:.3f}")
+        snap("walk_0_settings_night")
+        tap_on("the cream paper", wait=2.5, desc="クリーム")
+    check(find(screen(), text="17") is not None, "the letters stand at 17")
+    tap_on("larger letters", desc="文字を大きく")
+    check(find(screen(), text="18") is not None, "larger: 18")
+    snap("walk_0_settings")
+    tap_on("smaller letters", desc="文字を小さく")
+    check(find(screen(), text="17") is not None, "and smaller again: 17")
+    # The time a page stays is chosen further down than the sheet shows at first.
+    for attempt in range(6):
+        if find(screen(), desc="長くする") is not None:
+            break
+        draw_up(w, h)
+    check(find(screen(), text="20秒ごと") is not None, "the time a page stays stands at 20 seconds")
+    tap_on("longer", desc="長くする")
+    check(find(screen(), text="25秒ごと") is not None, "longer: 25 seconds")
+    snap("walk_0_settings_below")
+    key("4")
+    time.sleep(1.5)
+    nodes = screen()
+    check(find(nodes, text="設定") is None and find(nodes, desc="Viewer DUO の使い方") is not None, "the back button puts the settings away: the shelf again")
+
+
+def chosen_in_the_book(w, h):
+    """What was chosen inside a book is what the settings at the shelf say: they are the same choices."""
+    if not tap_on("the button for the settings, at the shelf", desc="設定"):
+        return
+    # The hand's switch is to be seen whole, with the line below it.
+    for attempt in range(6):
+        nodes = screen()
+        if find(nodes, text="手でめくる") is not None and find(nodes, text="ページの厚み") is not None:
+            break
+        draw_up(w, h)
+    hand_is(False, "the settings at the shelf say what was chosen in the book: the hand is off")
+    for attempt in range(6):
+        if find(screen(), desc="長くする") is not None:
+            break
+        draw_up(w, h)
+    check(find(screen(), text="5秒ごと") is not None, "and the pages stay five seconds")
+    snap("walk_6_settings")
+    key("4")
+    time.sleep(1.5)
+
+
 def open_auto_panel(w, h):
     """The controls, then the sheet where pages are set going."""
     if find(screen(), desc="自動でめくる") is None:
@@ -843,6 +930,7 @@ def reading(w, h):
         return
     check(find(screen(), desc="Viewer DUO の使い方") is not None, "a new shelf has the guide on it")
     memory("at the shelf")
+    shelf_settings(w, h)
     if not tap_on("the guide", wait=7, desc="Viewer DUO の使い方"):
         return
     check(page() == 1, "the guide opens at its first page")
@@ -876,7 +964,9 @@ def reading(w, h):
     if not open_auto_panel(w, h):
         return
     nodes = screen()
-    check(find(nodes, text="20秒ごと") is not None, "the pace starts at 20 seconds")
+    check(find(nodes, text="25秒ごと") is not None, "the 25 seconds chosen at the shelf are the book's pace")
+    tap_on("shorter", desc="短くする")
+    check(find(screen(), text="20秒ごと") is not None, "shorter: 20 seconds")
     tap_on("longer", desc="長くする")
     check(find(screen(), text="25秒ごと") is not None, "longer: 25 seconds")
     tap_on("shorter", desc="短くする")
@@ -921,6 +1011,7 @@ def reading(w, h):
     time.sleep(2)
     check(find(screen(), text="続きから読む") is not None, "the shelf offers to go on with the book")
     snap("walk_6_shelf")
+    chosen_in_the_book(w, h)
     if not check(start(), "the app starts again"):
         return
     if not tap_on("the card to go on reading", wait=7, text="続きから読む"):

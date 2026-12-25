@@ -24,9 +24,13 @@ import kotlinx.coroutines.withContext
 
 /**
  * What a picture of the app should show, when one is being taken: asked for with the app's start, never by a reader.
- * [shot]: "shelf", "reader", "curl", "hand", "auto" or "look".
+ * [shot]: at the shelf "shelf" or "settings"; in a book "reader", "curl", "hand", "auto", "look", "controls", "running"
+ * or "zoom".
  */
 data class Demo(val shot: String, val book: String, val page: Int) {
+    /** The picture is one of the shelf: no book is opened for it. */
+    val atShelf: Boolean get() = shot == "shelf" || shot == "settings"
+
     companion object {
         fun from(shot: String?, book: String?, page: Int): Demo? = if (shot == null) null else Demo(shot, book ?: "guide", page)
     }
@@ -44,7 +48,7 @@ fun App(
 ) {
     // The book that lies open, by its name on the shelf. Kept when the system puts the app away to make room: a
     // reader who comes back finds the book open, not the shelf.
-    var openId by rememberSaveable { mutableStateOf(demo?.takeIf { it.shot != "shelf" }?.let { "sample-" + it.book }) }
+    var openId by rememberSaveable { mutableStateOf(demo?.takeIf { !it.atShelf }?.let { "sample-" + it.book }) }
     var busy by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -97,7 +101,7 @@ fun App(
             // A book that was open when the app was put away may be gone from the shelf since.
             if (id != null) LaunchedEffect(id) { if (openId == id) openId = null }
             ShelfScreen(
-                library = library, prefs = prefs, busy = busy, problem = problem, onProblemSeen = { problem = null },
+                library = library, prefs = prefs, busy = busy, problem = problem, demo = demo, onProblemSeen = { problem = null },
                 onOpen = { openId = it.id }, onAdd = { picker.launch(READABLE) },
             )
         } else {

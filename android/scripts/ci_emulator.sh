@@ -235,6 +235,8 @@ pictures() {
   start --es lang ja --es shot auto --es book guide --ei page 2;   snap 08_auto_ja 8
   start --es lang ja --es shot look --es book guide --ei page 2;   snap 09_look_ja 8
   start --es lang ja --es shot running --es book guide --ei page 2; snap 10_running_ja 8
+  # The settings at the shelf, where no book lies open: a sample of a page stands at their head.
+  start --es lang ja --es shot settings;                           snap 20_settings_ja 8
 
   # Held sideways the screen is wide enough for two pages.
   adb shell settings put system accelerometer_rotation 0
@@ -253,10 +255,14 @@ pictures() {
   start --es lang en --es shot hand --es book story --ei page 2;   snap 16_hand_en 8
   start --es lang en --es shot auto --es book guide --ei page 2;   snap 17_auto_en 8
   start --es lang en --es shot look --es book guide --ei page 2;   snap 18_look_en 8
+  start --es lang en --es shot settings;                           snap 21_settings_en 8
 
   # A closer look at a page: the letters are printed anew for it.
   start --es lang ja --es shot zoom --es book story --ei page 3;   snap 19_zoom_ja 9
 }
+
+# How many pictures pictures() takes.
+PICTURES=21
 
 # The pictures, taken once more in a new emulator if the first one did not live to take them all.
 take_pictures() {
@@ -270,9 +276,9 @@ take_pictures() {
     pictures
     hush
     # A picture that was not taken is an empty file, and a run without its pictures has shown nothing.
-    taken=$(find "$OUT" -maxdepth 1 -name "[01]*.png" -size +10k | wc -l)
-    if [ "$taken" -eq 19 ]; then break; fi
-    echo "---- $taken of 19 pictures were taken; the telephone: $(telephone); the emulator: $(emulator_runs && echo running || echo gone) ----"
+    taken=$(find "$OUT" -maxdepth 1 -name "[012]*.png" -size +10k | wc -l)
+    if [ "$taken" -eq $PICTURES ]; then break; fi
+    echo "---- $taken of $PICTURES pictures were taken; the telephone: $(telephone); the emulator: $(emulator_runs && echo running || echo gone) ----"
     if [ "$(telephone)" = "device" ]; then break; fi
     last_words
   done
@@ -281,8 +287,9 @@ take_pictures() {
   awk '!seen[$0]++' "$SAID" | grep -E " I/ViewerDUO" | sed -E 's/^[0-9-]+ [0-9:.]+ //; s/\( *[0-9]+\)//' | sort | uniq -c | head -n 8 | cut -c1-260
   python3 "$HERE/print_shots.py" "$OUT" 0
   python3 "$HERE/print_shots.py" "$OUT" 1
-  if [ "$taken" -ne 19 ]; then
-    echo "::error::$taken of 19 pictures were taken"
+  python3 "$HERE/print_shots.py" "$OUT" 2
+  if [ "$taken" -ne $PICTURES ]; then
+    echo "::error::$taken of $PICTURES pictures were taken"
     wrong=$((wrong + 1))
   fi
 }

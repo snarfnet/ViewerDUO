@@ -15,6 +15,8 @@ iPhone 版と同じ紙めくり・同じ組版で動く Android 版です。
 - キーボード（矢印・Page Up/Down・スペース、Ctrl と＋－０で拡大）、マウスのホイール、設定でオンにすれば音量ボタンでもめくれる
 - 自動めくり：1ページにかける時間を 2 秒〜10 分で自由に。手つき／手だけ消す、を同じパネルで選べる
 - 縦書き・ふりがな・傍点・縦中横、紙の色、文字の大きさ、行間、余白、机
+- 設定は本棚の歯車からも、本を開いて「あ」からも選べる。本棚ではページが見えないので、選んだ紙と文字で刷った見本を
+  いちばん上に置く（本と同じ組版・同じ描画で刷る）
 - 横長の画面・折りたたみ端末では見開き（折り目が本の背になる）
 - 文言はすべて日本語と英語
 
@@ -57,7 +59,9 @@ builds the app, keeps the APK as the artifact **ViewerDUO-android-debug**, takes
 through the app as a reader would (`scripts/walk.py`). The walk has three parts:
 
 - `start`: the app from cold, twelve times, three of them on a new reader's telephone;
-- `reading`: pages turned by a tap and by a finger drawn across them (from either half of the page), a closer look at
+- `reading`: the settings at the shelf with no book open (the sample of a page printed on the paper chosen, a choice
+  made there kept inside the book and one made in the book shown there), pages turned by a tap and by a finger drawn
+  across them (from either half of the page), a closer look at
   the page and back, a keyboard's keys, the buttons for the volume, the time a page stays, pages that turn themselves
   with and without the hand, place and choices kept after the app was closed, and the book still open after the
   system has put the app away;
@@ -118,6 +122,6 @@ CI を最後まで通ったビルドは、プレリリース **android-preview**
 adb shell am start -n com.tokyonasu.viewerduo/.MainActivity --es lang ja --es shot hand --es book story --ei page 3
 ```
 
-`shot`: `shelf`, `reader`, `controls`, `curl` (a page held half turned), `hand` (the hand a moment into a turn),
+`shot`: `shelf`, `settings` (the settings at the shelf), `reader`, `controls`, `curl` (a page held half turned), `hand` (the hand a moment into a turn),
 `auto` (the panel for pages that turn themselves), `look`, `running`, `zoom` (a closer look at the page). `book`:
 `story` or `guide`. `lang`: `ja` or `en`. `page`: the page to open at (`--ei page 3`).
