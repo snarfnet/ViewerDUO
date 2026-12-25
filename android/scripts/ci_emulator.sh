@@ -20,7 +20,8 @@ adb logcat -c
 # start <extras...>: the app from cold, showing what the extras ask for.
 start() {
   adb shell am force-stop $APP
-  adb shell am start -W -n $APP/.MainActivity "$@" > /dev/null
+  # Waits until the first screen is drawn, but not for ever: a start that does not come must not stop everything.
+  timeout 45 adb shell am start -W -n $APP/.MainActivity "$@" > /dev/null || echo "::warning::The app did not come within 45 s: $*"
 }
 # snap <name> <seconds to wait first>
 snap() {
@@ -59,12 +60,16 @@ start --es lang en --es shot auto --es book guide --ei page 2;   snap 17_auto_en
 start --es lang en --es shot look --es book guide --ei page 2;   snap 18_look_en 8
 
 # Now as a reader: open a book, turn a page, let the pages turn themselves, with the hand and without.
+# (A moment first: an app taken away in the instant its picture is read can leave the emulator's screen confused.)
+sleep 3
 adb shell pm clear $APP > /dev/null
+sleep 2
 python3 "$HERE/walk.py" "$OUT"
 walked=$?
 
 python3 "$HERE/print_shots.py" "$OUT"
-echo "---- what the app wrote to the log ----"
+echo "---- what the app wrote to the log, and how long each start took ----"
 adb logcat -d -s ViewerDUO:V AndroidRuntime:E | tail -n 120
+adb logcat -d | grep -E "Displayed $APP|ANR in $APP|Process $APP .*has died" | sed -E 's/^[0-9-]+ //' | tail -n 80
 if [ $walked -ne 0 ]; then echo "::error::The walk through the app failed"; fi
 exit $walked

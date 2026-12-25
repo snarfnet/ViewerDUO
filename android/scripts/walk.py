@@ -15,7 +15,11 @@ checks = 0
 
 
 def adb(*args, binary=False, timeout=60):
-    done = subprocess.run(["adb", *args], capture_output=True, timeout=timeout)
+    try:
+        done = subprocess.run(["adb", *args], capture_output=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        print(f"      (no answer within {timeout}s: adb {' '.join(args)})", flush=True)
+        return b"" if binary else ""
     return done.stdout if binary else done.stdout.decode("utf-8", "replace")
 
 
@@ -26,9 +30,9 @@ def snap(name):
 
 def screen():
     """Everything on the screen that says what it is: a list of nodes with their attributes."""
-    for attempt in range(4):
-        adb("shell", "uiautomator", "dump", "/sdcard/window.xml")
-        text = adb("exec-out", "cat", "/sdcard/window.xml")
+    for attempt in range(3):
+        adb("shell", "uiautomator", "dump", "/sdcard/window.xml", timeout=25)
+        text = adb("exec-out", "cat", "/sdcard/window.xml", timeout=25)
         try:
             return [n.attrib for n in ET.fromstring(text).iter("node")]
         except ET.ParseError:
@@ -103,10 +107,74 @@ def size():
     return w, h
 
 
-def start():
+def ours(nodes):
+    """Something of the app is on the screen: its shelf or an open book."""
+    return find(nodes, text="Viewer DUO") is not None or find(nodes, starts="本のページ") is not None
+
+
+def launch(seconds=30):
+    """The app from cold. True once its first screen is there; False if it has not come in time."""
     adb("shell", "am", "force-stop", APP)
-    adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity", "--es", "lang", "ja")
-    time.sleep(5)
+    adb("shell", "am", "start", "-n", f"{APP}/.MainActivity", "--es", "lang", "ja")
+    until = time.time() + seconds
+    while time.time() < until:
+        time.sleep(1)
+        if ours(screen()):
+            return True
+    return False
+
+
+def stuck(name):
+    """The app did not come: writes down everything that may say why."""
+    snap(f"walk_stuck_{name}")
+    pid = adb("shell", "pidof", APP).strip()
+    print(f"---- the app did not come ({name}); its process: {pid or 'none'}")
+    for line in adb("shell", "dumpsys", "activity", "activities").splitlines():
+        if re.search(r"ResumedActivity|mFocusedApp|topResumed|Hist.*viewerduo", line):
+            print("   " + line.strip()[:200])
+    lines = adb("logcat", "-d", "-t", "4000").splitlines()
+    told = [l for l in lines if re.search(r"viewerduo|ANR in|FATAL|Displayed|Force stopping|Start proc|am_|ActivityTaskManager", l)]
+    print("\n".join("   " + l[:260] for l in told[-70:]))
+    if pid:
+        # What every thread of the app is doing. Needs root, which this kind of emulator gives.
+        adb("root")
+        time.sleep(4)
+        adb("wait-for-device", timeout=30)
+        adb("shell", "kill", "-3", pid)
+        time.sleep(5)
+        newest = adb("shell", "ls -t /data/anr | head -1").strip()
+        if newest:
+            dump = adb("shell", "cat", f"/data/anr/{newest}").splitlines()
+            begins = next((i for i, l in enumerate(dump) if l.startswith('"main"')), 0)
+            print(f"---- threads ({newest}), from the main one")
+            print("\n".join("   " + l[:200] for l in dump[begins:begins + 70]))
+    print("----", flush=True)
+
+
+def start():
+    """Starts the app; if it does not come, says so, looks why and tries once more."""
+    for attempt in range(2):
+        if launch():
+            time.sleep(1.5)
+            return True
+        stuck(f"start_{len(failed)}_{attempt}")
+    return False
+
+
+def soak(times):
+    """The app from cold, again and again, and once more from nothing: it must come every time."""
+    missing = 0
+    for i in range(times):
+        if i == times // 2:
+            adb("shell", "pm", "clear", APP)
+        began = time.time()
+        came = launch(25)
+        print(f"      start {i + 1}: {'there' if came else 'DID NOT COME'} after {time.time() - began:.1f}s", flush=True)
+        if not came:
+            missing += 1
+            if missing <= 2:
+                stuck(f"soak_{i + 1}")
+    check(missing == 0, f"started {times} times from cold, the app came {times - missing} times")
 
 
 def open_auto_panel(w, h):
@@ -119,7 +187,10 @@ def open_auto_panel(w, h):
 
 def main():
     w, h = size()
-    start()
+    soak(12)
+    adb("shell", "pm", "clear", APP)
+    if not check(start(), "the app starts"):
+        return
     check(find(screen(), desc="Viewer DUO の使い方") is not None, "a new shelf has the guide on it")
     if not tap_on("the guide", wait=7, desc="Viewer DUO の使い方"):
         return
@@ -186,7 +257,8 @@ def main():
     time.sleep(2)
     check(find(screen(), text="続きから読む") is not None, "the shelf offers to go on with the book")
     snap("walk_6_shelf")
-    start()
+    if not check(start(), "the app starts again"):
+        return
     if not tap_on("the card to go on reading", wait=7, text="続きから読む"):
         return
     check(page() == last, f"after closing the app the book opens at page {last} again")
