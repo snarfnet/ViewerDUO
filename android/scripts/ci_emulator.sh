@@ -1,0 +1,70 @@
+#!/bin/bash
+# Run inside the emulator by .github/workflows/android.yml: installs the app that was just built, takes pictures of its
+# screens, then uses it as a reader would (walk.py). A small copy of every picture is printed into the log, between
+# "IMG-BEGIN name" and "IMG-END", as the iPhone app's scripts do it. Nothing here leaves the machine.
+set -u
+APP=com.tokyonasu.viewerduo
+APK=android/app/build/outputs/apk/debug/app-debug.apk
+OUT=android-shots
+HERE="$(cd "$(dirname "$0")" && pwd)"
+mkdir -p "$OUT"
+
+adb install -r "$APK" || { echo "::error::The app could not be installed"; exit 1; }
+# The first time an app fills the screen the system explains how to leave it: not in our pictures.
+adb shell settings put secure immersive_mode_confirmations confirmed
+adb shell settings put system screen_off_timeout 1800000
+adb shell input keyevent 82
+adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null 2>&1
+adb logcat -c
+
+# start <extras...>: the app from cold, showing what the extras ask for.
+start() {
+  adb shell am force-stop $APP
+  adb shell am start -W -n $APP/.MainActivity "$@" > /dev/null
+}
+# snap <name> <seconds to wait first>
+snap() {
+  sleep "$2"
+  adb exec-out screencap -p > "$OUT/$1.png"
+}
+
+adb shell pm clear $APP > /dev/null
+start --es lang ja --es shot shelf;                              snap 01_shelf_ja 7
+start --es lang ja --es shot reader --es book story;             snap 02_title_ja 9
+start --es lang ja --es shot reader --es book story --ei page 3; snap 03_columns_ja 8
+start --es lang ja --es shot curl --es book story --ei page 3;   snap 04_curl_ja 8
+start --es lang ja --es shot hand --es book story --ei page 3;   snap 05_hand_ja 8
+start --es lang ja --es shot reader --es book guide --ei page 2; snap 06_guide_ja 8
+start --es lang ja --es shot controls --es book guide --ei page 2; snap 07_controls_ja 8
+start --es lang ja --es shot auto --es book guide --ei page 2;   snap 08_auto_ja 8
+start --es lang ja --es shot look --es book guide --ei page 2;   snap 09_look_ja 8
+start --es lang ja --es shot running --es book guide --ei page 2; snap 10_running_ja 8
+
+# Held sideways the screen is wide enough for two pages.
+adb shell settings put system accelerometer_rotation 0
+adb shell settings put system user_rotation 1
+sleep 3
+start --es lang ja --es shot reader --es book story --ei page 4; snap 11_spread_ja 9
+start --es lang ja --es shot hand --es book story --ei page 4;   snap 12_spread_hand_ja 8
+start --es lang ja --es shot curl --es book guide --ei page 2;   snap 13_spread_curl_ja 8
+adb shell settings put system user_rotation 0
+sleep 3
+
+# The same in English, on a new shelf.
+adb shell pm clear $APP > /dev/null
+start --es lang en --es shot shelf;                              snap 14_shelf_en 7
+start --es lang en --es shot reader --es book story --ei page 2; snap 15_story_en 9
+start --es lang en --es shot hand --es book story --ei page 2;   snap 16_hand_en 8
+start --es lang en --es shot auto --es book guide --ei page 2;   snap 17_auto_en 8
+start --es lang en --es shot look --es book guide --ei page 2;   snap 18_look_en 8
+
+# Now as a reader: open a book, turn a page, let the pages turn themselves, with the hand and without.
+adb shell pm clear $APP > /dev/null
+python3 "$HERE/walk.py" "$OUT"
+walked=$?
+
+python3 "$HERE/print_shots.py" "$OUT"
+echo "---- what the app wrote to the log ----"
+adb logcat -d -s ViewerDUO:V AndroidRuntime:E | tail -n 120
+if [ $walked -ne 0 ]; then echo "::error::The walk through the app failed"; fi
+exit $walked

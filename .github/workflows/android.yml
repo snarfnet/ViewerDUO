@@ -1,0 +1,84 @@
+name: Android
+# Builds the Android app, runs the tests of what it shares with the iPhone app, takes pictures of it in an emulator and
+# walks through it as a reader would. The app it builds is signed for trying out only; nothing here signs for release
+# or sends anything to a store.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['dev/**']
+    paths:
+      - 'android/**'
+      - '.github/workflows/android.yml'
+      # The sample books and the pictures of the hand are the iPhone app's own files.
+      - 'ViewerDUO/Resources/restaurant_ja.txt'
+      - 'ViewerDUO/Resources/giant_en.txt'
+      - 'ViewerDUO/Resources/gaiji.txt'
+      - 'ViewerDUO/Resources/Hand/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    name: android (build, pictures, walk)
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Tests of what both apps share
+        working-directory: android
+        run: ./gradlew :core:test --console=plain
+
+      - name: Build the app
+        working-directory: android
+        run: ./gradlew :app:assembleDebug --console=plain
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ViewerDUO-android-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: What the pictures are made small with
+        run: pip install --quiet pillow
+
+      - name: Let the emulator use the machine's own processor
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Pictures and a walk through the app
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          # The hand that turns the pages is movement: it stays away where animations are switched off.
+          disable-animations: false
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash android/scripts/ci_emulator.sh
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-pictures
+          path: android-shots
+          if-no-files-found: ignore
