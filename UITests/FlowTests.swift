@@ -149,9 +149,13 @@ final class FlowTests: XCTestCase {
         return "the keyboard is held by “\(holder.label)” (a thing of kind \(holder.elementType.rawValue)) at \(holder.frame)"
     }
 
-    /// Whether a field for words holds the keyboard: only then do keys that are struck arrive in one.
+    /// Whether a field for words holds the keyboard: only then do keys that are struck arrive in one. (To the system
+    /// a field to search with is a kind of its own, and so is one of several lines: neither is a "text field".)
     private func aFieldHoldsTheKeyboard() -> Bool {
-        app.textFields.matching(NSPredicate(format: "hasKeyboardFocus == true")).firstMatch.exists
+        let holder = app.descendants(matching: .any).matching(NSPredicate(format: "hasKeyboardFocus == true")).firstMatch
+        guard holder.exists else { return false }
+        let fields: [XCUIElement.ElementType] = [.textField, .searchField, .secureTextField, .textView]
+        return fields.contains(holder.elementType)
     }
 
     /// What is written in a field. An empty one gives the words it shows in place of any; those are not written.
