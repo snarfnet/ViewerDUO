@@ -120,7 +120,14 @@ private fun onPaper(width: Int, height: Int, look: Look, paint: (Canvas, RectF) 
 
 class PdfSource(file: File) : PageSource {
     private val descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-    private val pdf = PdfRenderer(descriptor)
+
+    // A file that is no PDF, or one behind a password, is refused here: it is not left open for that.
+    private val pdf = try {
+        PdfRenderer(descriptor)
+    } catch (e: Exception) {
+        runCatching { descriptor.close() }
+        throw e
+    }
 
     override val isReflowable get() = false
     override val pageCount: Int = pdf.pageCount

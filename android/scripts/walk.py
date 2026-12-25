@@ -443,6 +443,36 @@ def to_the_shelf():
     return False
 
 
+def books_on_the_shelf():
+    """How many books the shelf says it has; -1 if it does not say."""
+    counted = re.search(r"(\d+)冊の本棚", " ".join(n.get("text", "") for n in screen()))
+    return int(counted.group(1)) if counted else -1
+
+
+def put_away_and_back(last):
+    """The system puts an app that is not in front away when it needs the room. A reader who comes back finds the
+    book open at the page it was at, not the shelf."""
+    adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    before = ""
+    for attempt in range(4):
+        time.sleep(3)
+        before = before or adb("shell", "pidof", APP).strip()
+        adb("shell", "am", "kill", APP)
+        time.sleep(1)
+        if not adb("shell", "pidof", APP).strip():
+            break
+    else:
+        check(False, "the system puts the app away when asked to", f"its process is still there: {before}")
+        return
+    adb("shell", "am", "start", "-n", f"{APP}/.MainActivity", "--es", "lang", "ja")
+    at, count = opened(seconds=30)
+    after = adb("shell", "pidof", APP).strip()
+    check(at == last and after and after != before, f"put away by the system and come back to, the book lies open at page {last}",
+          f"page {at} of {count}; the app's process before: {before or 'none'}, now: {after or 'none'}")
+    time.sleep(1.5)
+    snap("walk_7_back_again")
+
+
 def handed_over(w, h):
     """Files from elsewhere: a text as Aozora Bunko offers them, a PDF, pictures in an archive, and one that is no book."""
     import io, tempfile, zipfile
@@ -518,6 +548,12 @@ def handed_over(w, h):
     time.sleep(1.5)
     snap("walk_9_handed_pdf")
     to_the_shelf()
+    books = books_on_the_shelf()
+    hand_over(folder, "two.pdf", "application/pdf")
+    at, count = opened()
+    to_the_shelf()
+    check((at, count) == (1, 2) and books_on_the_shelf() == books, "handed over a second time, the same PDF opens and does not stand on the shelf twice",
+          f"page {at} of {count}; books on the shelf before: {books}, now: {books_on_the_shelf()}")
 
     if comic:
         hand_over(folder, "three.cbz", "application/x-cbz")
@@ -703,6 +739,9 @@ def reading(w, h):
     hand_is(False, "and so was the hand switched off")
     snap("walk_7_kept")
     memory("with the book open again")
+    adb("shell", "input", "keyevent", "4")
+    time.sleep(1)
+    put_away_and_back(last)
 
 
 def files(w, h):

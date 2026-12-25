@@ -41,7 +41,9 @@ class MainActivity : ComponentActivity() {
         val library = Library(applicationContext)
         val prefs = Prefs(applicationContext)
         val demo = Demo.from(intent.getStringExtra("shot"), intent.getStringExtra("book"), intent.getIntExtra("page", -1))
-        if (intent.action == Intent.ACTION_VIEW) incoming = intent.data
+        // A file handed over is taken once. When the system makes the app anew after putting it away, it hands the
+        // same file over again: that one is on the shelf already.
+        if (savedInstanceState == null && intent.action == Intent.ACTION_VIEW) incoming = intent.data
         val density = resources.displayMetrics.density
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {

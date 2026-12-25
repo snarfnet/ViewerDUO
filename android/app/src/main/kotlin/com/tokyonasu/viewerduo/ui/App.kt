@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import com.tokyonasu.viewerduo.core.Book
 import com.tokyonasu.viewerduo.core.L10n
@@ -41,7 +42,9 @@ fun App(
     library: Library, prefs: Prefs, resumed: Boolean, hingeX: Double?, hingeGap: Double, demo: Demo?, incoming: Uri?, onIncomingTaken: () -> Unit,
     showBars: (Boolean) -> Unit, lightDesk: (Boolean) -> Unit,
 ) {
-    var open by remember { mutableStateOf(demo?.takeIf { it.shot != "shelf" }?.let { library.shelf["sample-" + it.book] }) }
+    // The book that lies open, by its name on the shelf. Kept when the system puts the app away to make room: a
+    // reader who comes back finds the book open, not the shelf.
+    var openId by rememberSaveable { mutableStateOf(demo?.takeIf { it.shot != "shelf" }?.let { "sample-" + it.book }) }
     var busy by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -56,7 +59,8 @@ fun App(
             for (file in files) {
                 val book = withContext(Dispatchers.IO) { library.bring(file) }
                 if (book != null) {
-                    library.add(book)
+                    // A file that stands on the shelf already comes back as the book it is: nothing to add.
+                    if (library.shelf[book.id] == null) library.add(book)
                     last = book
                 } else {
                     refused++
@@ -70,7 +74,7 @@ fun App(
                 )
             }
             // One book brought in is a book the reader wants to open.
-            if (files.size == 1 && last != null) open = last
+            if (files.size == 1 && last != null) openId = last.id
         }
     }
 
@@ -82,19 +86,24 @@ fun App(
         }
     }
     LaunchedEffect(desk) { lightDesk(desk.isLight) }
-    LaunchedEffect(open == null) { if (open == null) showBars(true) }
+    LaunchedEffect(openId == null) { if (openId == null) showBars(true) }
     BackHandler(enabled = problem != null) { problem = null }
 
-    Crossfade(open, animationSpec = tween(260), label = "book") { book ->
+    Crossfade(openId, animationSpec = tween(260), label = "book") { id ->
+        // The book as it stood when it was opened: what changes while it is read (the place, the day) does not make
+        // another book of it.
+        val book = remember(id) { id?.let { library.shelf[it] } }
         if (book == null) {
+            // A book that was open when the app was put away may be gone from the shelf since.
+            if (id != null) LaunchedEffect(id) { if (openId == id) openId = null }
             ShelfScreen(
                 library = library, prefs = prefs, busy = busy, problem = problem, onProblemSeen = { problem = null },
-                onOpen = { open = it }, onAdd = { picker.launch(READABLE) },
+                onOpen = { openId = it.id }, onAdd = { picker.launch(READABLE) },
             )
         } else {
             ReaderScreen(
                 book = book, library = library, prefs = prefs, resumed = resumed, hingeX = hingeX, hingeGap = hingeGap,
-                demo = demo?.takeIf { "sample-" + it.book == book.id }, showBars = showBars, onClose = { open = null },
+                demo = demo?.takeIf { "sample-" + it.book == book.id }, showBars = showBars, onClose = { openId = null },
             )
         }
     }

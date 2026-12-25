@@ -18,14 +18,19 @@ import com.tokyonasu.viewerduo.core.Shelf
 import com.tokyonasu.viewerduo.core.TextMarkup
 import com.tokyonasu.viewerduo.core.bookNames
 import java.io.File
+import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicReference
 
 /** The books of this device: their files in a folder of the app, and a list of them written beside it. */
 class Library(private val context: Context) {
     private val folder = File(context.filesDir, "books").also { it.mkdirs() }
     private val list = File(context.filesDir, "shelf.json")
     private val writer = Executors.newSingleThreadExecutor()
+
+    /** The list as it is to be written next. Pages turned quickly change it faster than it is written: only the last counts. */
+    private val unwritten = AtomicReference<String?>(null)
 
     /** What the screens show. Changed on the main thread only. */
     var shelf by mutableStateOf(Shelf())
@@ -62,8 +67,9 @@ class Library(private val context: Context) {
 
     private fun set(new: Shelf) {
         shelf = new
-        val text = new.encoded()
+        unwritten.set(new.encoded())
         writer.execute {
+            val text = unwritten.getAndSet(null) ?: return@execute
             // Written beside the list and then put in its place, so that half a list is never found.
             runCatching {
                 val fresh = File(list.parentFile, list.name + ".new")
@@ -120,27 +126,66 @@ class Library(private val context: Context) {
         } ?: return@runCatching null
         val id = UUID.randomUUID().toString()
         val file = File(folder, id + "." + kind.id)
-        resolver.openInputStream(uri)?.use { input -> file.outputStream().use { input.copyTo(it) } } ?: return@runCatching null
+        try {
+            resolver.openInputStream(uri)?.use { input -> file.outputStream().use { input.copyTo(it) } } ?: return@runCatching null
+            // A file that stands on the shelf already is that book: opened from another app a second time, it does
+            // not stand there twice.
+            twin(file)?.let { same ->
+                file.delete()
+                return@runCatching same
+            }
+        } catch (e: Exception) {
+            file.delete()
+            throw e
+        }
         var title = name.substringBeforeLast('.').ifBlank { name }
         var author = ""
         var vertical: Boolean? = null
-        val readable = when (kind) {
-            BookKind.TEXT -> {
-                val chapters = PlainText.chapters(TextMarkup.decode(file.readBytes()), title)
-                bookNames(chapters)?.let { (t, a) -> title = t; author = a }
-                // What comes from Aozora Bunko is a Japanese book, and those are read in columns.
-                if (author.isNotEmpty() && TextSource(title, chapters).isJapanese) vertical = true
-                chapters.any { it.text.isNotBlank() }
+        // A file that is not what its name says makes its reader throw: not a book either, and nothing of it is kept.
+        val readable = runCatching {
+            when (kind) {
+                BookKind.TEXT -> {
+                    val chapters = PlainText.chapters(TextMarkup.decode(file.readBytes()), title)
+                    bookNames(chapters)?.let { (t, a) -> title = t; author = a }
+                    // What comes from Aozora Bunko is a Japanese book, and those are read in columns.
+                    if (author.isNotEmpty() && TextSource(title, chapters).isJapanese) vertical = true
+                    chapters.any { it.text.isNotBlank() }
+                }
+                BookKind.PDF -> PdfSource(file).let { s -> (s.pageCount > 0).also { s.close() } }
+                BookKind.PICTURES -> PictureSource(file).let { s -> (s.pageCount > 0).also { s.close() } }
             }
-            BookKind.PDF -> PdfSource(file).let { s -> (s.pageCount > 0).also { s.close() } }
-            BookKind.PICTURES -> PictureSource(file).let { s -> (s.pageCount > 0).also { s.close() } }
-        }
+        }.getOrDefault(false)
         if (!readable) {
             file.delete()
             return@runCatching null
         }
         Book(id, title, author, kind.id, file.name, added = System.currentTimeMillis(), vertical = vertical)
     }.getOrNull()
+
+    /** The book on the shelf whose file holds exactly what [file] holds, if there is one. */
+    private fun twin(file: File): Book? = runCatching {
+        val size = file.length()
+        val alike = shelf.books.filter { book ->
+            !book.isSample && book.file != file.name && book.file.substringAfterLast('.') == file.extension &&
+                File(folder, book.file).let { it.isFile && it.length() == size }
+        }
+        if (alike.isEmpty()) return@runCatching null
+        val print = fingerprint(file)
+        alike.firstOrNull { fingerprint(File(folder, it.file)).contentEquals(print) }
+    }.getOrNull()
+
+    private fun fingerprint(file: File): ByteArray {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val part = ByteArray(1 shl 16)
+            while (true) {
+                val read = input.read(part)
+                if (read < 0) break
+                digest.update(part, 0, read)
+            }
+        }
+        return digest.digest()
+    }
 
     fun add(book: Book) = set(shelf.with(book))
 }

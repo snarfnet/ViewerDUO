@@ -62,6 +62,8 @@ import com.tokyonasu.viewerduo.gl.CurlView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.roundToInt
 
 private enum class Panel { NONE, CONTENTS, LOOK, AUTO }
@@ -91,15 +93,33 @@ fun ReaderScreen(
     var scrub by remember { mutableStateOf<Float?>(null) }
     var staged by remember { mutableStateOf(false) }
 
-    // The file is read away from the main thread; a long text takes a moment.
+    // The file is read away from the main thread; a long text takes a moment. A reader who has left before it was
+    // read leaves nobody to close it: whichever comes later, the reading or the leaving, closes it then.
+    val unclaimed = remember { AtomicReference<PageSource?>(null) }
+    val left = remember { AtomicBoolean(false) }
     LaunchedEffect(book.id) {
-        val opened = withContext(Dispatchers.IO) { library.open(book) }
+        val opened = withContext(Dispatchers.IO) {
+            library.open(book).also { s ->
+                unclaimed.set(s)
+                if (left.get()) unclaimed.getAndSet(null)?.close()
+            }
+        }
         if (opened == null) failed = true else source = opened
     }
     LaunchedEffect(source, view) {
         val s = source
         val v = view
-        if (s != null && v != null) v.open(s, live.place, look)
+        if (s != null && v != null) {
+            // From here on the page view closes the book, when it is put away itself.
+            unclaimed.set(null)
+            v.open(s, live.place, look)
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            left.set(true)
+            unclaimed.getAndSet(null)?.let { s -> Thread { s.close() }.start() }
+        }
     }
     LaunchedEffect(resumed, view) { if (resumed) view?.onResume() else view?.onPause() }
     LaunchedEffect(chrome, panel) { showBars(chrome || panel != Panel.NONE) }
