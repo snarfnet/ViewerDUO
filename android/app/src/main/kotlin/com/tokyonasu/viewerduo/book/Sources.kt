@@ -16,6 +16,7 @@ import com.tokyonasu.viewerduo.core.Size
 import com.tokyonasu.viewerduo.core.TextPages
 import com.tokyonasu.viewerduo.core.TypeStyle
 import java.io.File
+import java.nio.charset.Charset
 import java.util.zip.ZipFile
 import kotlin.math.max
 import kotlin.math.min
@@ -152,12 +153,14 @@ class PdfSource(file: File) : PageSource {
 
 /** A ZIP of pictures: a comic, a photo book. The pictures are the pages, in the order of their names. */
 class PictureSource(file: File) : PageSource {
-    private val zip = ZipFile(file)
-    private val names: List<String> = zip.entries().asSequence()
-        .filter { !it.isDirectory && isPicture(it.name) }
-        .map { it.name }
-        .sortedWith(::natural)
-        .toList()
+    private val zip: ZipFile
+    private val names: List<String>
+
+    init {
+        val (archive, pictures) = open(file)
+        zip = archive
+        names = pictures
+    }
 
     override val isReflowable get() = false
     override val pageCount: Int get() = names.size
@@ -199,6 +202,40 @@ class PictureSource(file: File) : PageSource {
     }
 
     companion object {
+        /**
+         * The letters the names in an archive may be written in, in the order they are tried. An archive packed on a
+         * Japanese Windows has its names in Shift_JIS and says so nowhere; asked for UTF-8, Java refuses such an archive
+         * as a whole ("bad entry name"), and a comic with a chapter's name on its folders would be no book at all.
+         * Latin-1 reads any name, wrongly perhaps, but the figures in it still put the pages in their order.
+         */
+        private val alphabets: List<Charset> = listOfNotNull(
+            Charsets.UTF_8,
+            runCatching { Charset.forName("windows-31j") }.getOrNull() ?: runCatching { Charset.forName("Shift_JIS") }.getOrNull(),
+            Charsets.ISO_8859_1,
+        )
+
+        /** The archive and the names of its pictures in the order of the pages. Throws what the last try threw. */
+        private fun open(file: File): Pair<ZipFile, List<String>> {
+            var refused: Exception? = null
+            for (alphabet in alphabets) {
+                var zip: ZipFile? = null
+                try {
+                    zip = ZipFile(file, alphabet)
+                    val names = zip.entries().asSequence()
+                        .filter { !it.isDirectory && isPicture(it.name) }
+                        .map { it.name }
+                        .sortedWith(::natural)
+                        .toList()
+                    return zip to names
+                } catch (e: Exception) {
+                    // Refused at the door on newer systems, while the names are read on older ones.
+                    refused = e
+                    runCatching { zip?.close() }
+                }
+            }
+            throw refused ?: IllegalStateException("no archive")
+        }
+
         fun isPicture(name: String): Boolean {
             val base = name.substringAfterLast('/')
             if (base.startsWith(".") || name.startsWith("__MACOSX/")) return false
