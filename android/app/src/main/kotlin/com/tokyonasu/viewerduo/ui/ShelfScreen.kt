@@ -128,7 +128,13 @@ fun Cover(book: Book, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(topStart = 2.dp, bottomStart = 2.dp, topEnd = 5.dp, bottomEnd = 5.dp)
     BoxWithConstraints(
         modifier.aspectRatio(COVER).shadow(7.dp, shape).clip(shape)
-            .background(Brush.horizontalGradient(listOf(cloth.dark, cloth.base, cloth.base, cloth.light))),
+            // Cloth that is darker towards the spine and lighter towards the fore edge, even between. Laid on in two
+            // layers of one step each, which looks the same as one layer of three steps and is not the same to
+            // draw: for more than two steps the system's drawing library takes its colours out of lists, and the
+            // emulator of the Android tools, drawing without a graphics chip, has gone astray in exactly that and
+            // fallen over, the whole telephone with it.
+            .background(Brush.horizontalGradient(0f to cloth.dark, 1f / 3 to cloth.base))
+            .background(Brush.horizontalGradient(2f / 3 to cloth.light.copy(alpha = 0f), 1f to cloth.light)),
     ) {
         val u = maxWidth / 100
         val density = LocalDensity.current
