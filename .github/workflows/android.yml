@@ -1,7 +1,8 @@
 name: Android
 # Builds the Android app, runs the tests of what it shares with the iPhone app, takes pictures of it in an emulator and
 # walks through it as a reader would. The app it builds is signed for trying out only; nothing here signs for release
-# or sends anything to a store.
+# or sends anything to a store. A build that came through all of it is laid out for anyone to fetch, if and only if
+# the prerelease "android-preview" exists: see the job "link".
 on:
   workflow_dispatch:
   push:
@@ -14,6 +15,10 @@ on:
       - 'ViewerDUO/Resources/giant_en.txt'
       - 'ViewerDUO/Resources/gaiji.txt'
       - 'ViewerDUO/Resources/Hand/**'
+  # Whoever makes the prerelease "android-preview" opens the public link: the run that this starts builds the app, walks
+  # through it and lays it out there (see the job "link"). Releases with other tags are none of this workflow's business.
+  release:
+    types: [published]
 
 permissions:
   contents: read
@@ -25,6 +30,7 @@ concurrency:
 jobs:
   app:
     name: android (build, pictures, walk)
+    if: github.event_name != 'release' || github.event.release.tag_name == 'android-preview'
     runs-on: ubuntu-latest
     timeout-minutes: 85
     env:
@@ -92,3 +98,60 @@ jobs:
           name: android-pictures
           path: android-shots
           if-no-files-found: ignore
+
+  # The public link. The app that was just built, and walked through without a fault, is put under the prerelease
+  # "android-preview", where anyone can fetch it with one tap and without an account:
+  #   https://github.com/<owner>/<repo>/releases/download/android-preview/ViewerDUO-android.apk
+  # Only if that release is there. This job never makes it: a person does, on the page for new releases (the link
+  # with everything filled in is in android/README.md). Whoever deletes the release closes the link, and it stays
+  # closed until somebody makes a prerelease with that tag again. A job of its own, so that nothing that builds or
+  # runs the app is handed a key that can write to the repository.
+  link:
+    name: android (public link)
+    needs: app
+    if: startsWith(github.ref, 'refs/heads/dev/') || github.event_name == 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: android-preview
+    steps:
+      - name: Is the link open?
+        id: door
+        run: |
+          if FOUND=$(gh api "repos/$GH_REPO/releases/tags/$TAG" --jq .id 2>&1); then
+            echo "open=yes" >> "$GITHUB_OUTPUT"
+            echo "the release $TAG is there ($FOUND): the app is laid out under it"
+          elif echo "$FOUND" | grep -q "HTTP 404"; then
+            echo "open=no" >> "$GITHUB_OUTPUT"
+            echo "no release $TAG: the link is closed and nothing is laid out"
+          else
+            echo "$FOUND"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.door.outputs.open == 'yes'
+        with:
+          sparse-checkout: android/preview.md
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/download-artifact@v4
+        if: steps.door.outputs.open == 'yes'
+        with:
+          name: ViewerDUO-android-debug
+          path: fetched
+
+      - name: Lay the app out
+        if: steps.door.outputs.open == 'yes'
+        run: |
+          mv fetched/app-debug.apk ViewerDUO-android.apk
+          gh release upload "$TAG" ViewerDUO-android.apk --clobber
+          # The tag follows the build, so that the source the page offers is the source of this app.
+          gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$TAG" -f sha="$GITHUB_SHA" -F force=true --jq .object.sha
+          { cat android/preview.md; printf '\n\n%s\n' "Built from ${GITHUB_SHA:0:7} on $(date -u '+%Y-%m-%d %H:%M') UTC."; } > notes.md
+          gh release edit "$TAG" --prerelease --title "Viewer DUO for Android (preview / 試作版)" --notes-file notes.md
+          echo "https://github.com/$GH_REPO/releases/download/$TAG/ViewerDUO-android.apk"

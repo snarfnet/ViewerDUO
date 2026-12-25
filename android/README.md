@@ -93,6 +93,25 @@ an older one needs the older one uninstalled first. Nothing is signed for releas
 CI の APK はお試し用の鍵で署名されています。実行のたびに鍵が変わるので、新しいものを入れるときは古いものを一度
 アンインストールしてください。Play ストア用の署名や提出は何も行いません。
 
+### The public link / 公開リンク
+
+A build that came through the whole run is also put under the prerelease **android-preview**, if there is one, where
+anyone can fetch it without an account:
+`https://github.com/snarfnet/ViewerDUO/releases/download/android-preview/ViewerDUO-android.apk`.
+The words on that page are `android/preview.md`.
+
+- **To open the link**, a person makes the prerelease: open
+  `https://github.com/snarfnet/ViewerDUO/releases/new?tag=android-preview&target=dev/review-2026-11-04&prerelease=1&title=Viewer+DUO+for+Android+preview`
+  and press "Publish release". CI (the job `link`) only fills a release that is there and never makes one.
+- **To close it**, delete the release and its tag. It stays closed until somebody makes the prerelease again.
+
+CI を最後まで通ったビルドは、プレリリース **android-preview** があればそこにも置かれ、アカウントなしで誰でも落とせます。
+ページの文面は `android/preview.md` です。
+
+- **開く**：上の `releases/new?...` のリンクを開いて「Publish release」を押す。CI はすでにあるリリースに APK を入れるだけで、
+  自分ではリリースを作りません。
+- **閉じる**：リリースとそのタグを削除する。プレリリースを作り直すまで閉じたままです。
+
 ## Pictures by hand / スクショ用の起動
 
 ```bash
