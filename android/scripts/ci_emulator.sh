@@ -4,22 +4,24 @@
 # into the log, between "IMG-BEGIN name" and "IMG-END", as the iPhone app's scripts do it. Nothing here leaves the
 # machine.
 #
-# usage: ci_emulator.sh [pictures] [start] [reading] [files] [control]     (nothing: the first four, in this order)
+# usage: ci_emulator.sh [pictures] [start] [reading] [files]     (nothing: all four, in this order)
 #
-# No emulator is trusted to live. On these machines the emulator itself, with the whole telephone in it, has fallen
-# over in the middle of a walk again and again, without a word. What is known of that: it is the emulator's own
-# program for drawing without a graphics chip that goes astray (SwiftShader, the older one that speaks OpenGL). In
-# the middle of a picture it takes an entry of a list by a number nobody set, far outside the list, and the machine
-# stops it. Whose picture that is, the app's or the system's, is not known; the pages of this app are not drawn
-# smoothed there, and its own shaders hold no lists.
+# No emulator is trusted to live. On these machines the emulator itself, with the whole telephone in it, fell over in
+# the middle of a walk again and again, without a word. What the machine kept of it said why (post_mortem below): the
+# emulator's own program for drawing without a graphics chip (SwiftShader, the older one that speaks OpenGL) went
+# astray in a picture of this app's shelf. The cloth of a book was painted in one layer of three steps. For more than
+# two steps the system's drawing library takes the colours out of lists, by a number it works out for every dot; that
+# program read the lists at a number nobody had set, far outside them, and the machine stopped it. The mistake is the
+# emulator's: an emulator that draws with ANGLE lived through every walk. The cloth is painted in two layers of one
+# step each now (ui/ShelfScreen.kt), which is drawn without lists and looks the same.
 #
-# So the pictures are taken in the emulator the workflow started, and every part of the walk begins with that one
-# sent home and a new one started: the same telephone, with the app still on it. If an emulator stops answering all
-# the same, that says nothing about the app: what it was doing and what the machine kept of it are written down, and
-# the part is done once more in a new one, and a third time in one that draws another way (OTHER_GPU below). A part
-# that no emulator lives through is an error; so is a part in which the app does not do what it should. The part
-# 'control' walks through the app in emulators that draw the other way whatever happened before: it is written down
-# and counts for nothing, neither for the run nor against it.
+# All the same, the pictures are taken in the emulator the workflow started, and every part of the walk begins with
+# that one sent home and a new one started: the same telephone, with the app still on it. If an emulator stops
+# answering, that says nothing about the app: what it was doing and what the machine kept of it are written down, and
+# the part is walked once more in a new one; after two that fell over, in one that draws another way (OTHER_GPU
+# below). A telephone whose own notices lie over the app is not fit to be walked on either (walk.py ends with 4), and
+# the part is walked again as well. A part that no emulator is found for is an error; so is a part in which the app
+# does not do what it should.
 set -u
 APP=com.tokyonasu.viewerduo
 APK=android/app/build/outputs/apk/debug/app-debug.apk
@@ -285,16 +287,17 @@ take_pictures() {
   fi
 }
 
-# One part of the walk (walk.py), in a new emulator; in up to three, the third one drawing another way.
+# One part of the walk (walk.py), in a new emulator: in up to four, and after two that fell over in one that draws
+# another way.
 walk() {
-  local part=$1 how=gone walked state way
-  for attempt in 1 2 3; do
+  local part=$1 how=gone walked state way fell=0 unfit=0 notes=
+  for attempt in 1 2 3 4; do
     way=
-    if [ $attempt -eq 3 ]; then
-      echo "::warning::The emulator stopped answering twice during the part '$part' of the walk. The part is walked a third time, in an emulator that draws another way ($OTHER_GPU)."
-      way="$OTHER_WAY"
+    if [ $fell -ge 2 ]; then way="$OTHER_WAY"; fi
+    if ! new_emulator "$way"; then
+      how=gone
+      continue
     fi
-    if ! new_emulator "$way"; then continue; fi
     listen
     python3 "$HERE/walk.py" "$OUT" "$part"
     walked=$?
@@ -310,68 +313,60 @@ walk() {
 
     how=failed
     if [ $walked -eq 0 ]; then how=ok; fi
+    if [ $walked -eq 4 ] && [ "$state" = "device" ]; then how=unfit; fi
     if [ $walked -eq 2 ] || { [ $walked -ne 0 ] && [ "$state" != "device" ]; }; then how=gone; fi
-    if [ $how != gone ]; then
+    # The telephone's notices are switched off here (see below): whether the app stopped answering, or fell over, is
+    # read in what the telephone wrote down.
+    if [ $how = ok ] && grep -qE "ANR in $APP|AndroidRuntime.*Process: $APP" "$SAID"; then
+      echo "::error::During the part '$part' the app stopped answering or fell over, as the telephone wrote down"
+      how=failed
+    fi
+    if [ $how = ok ] || [ $how = failed ]; then
       if [ $how = failed ]; then
         echo "---- the last the telephone said ----"
         awk '!seen[$0]++' "$SAID" | grep -vE "WindowManagerShell: +(Checking filter|try handler|Delegate animation)|SearchTargetUtil" | tail -n 160 | cut -c1-260
       fi
       break
     fi
-    last_words
-    if [ $attempt -lt 3 ]; then
-      if [ $attempt -eq 1 ]; then
-        echo "::warning::The emulator stopped answering during the part '$part' of the walk. That says nothing about the app; the part is walked again in a new emulator."
-      fi
-      # Pictures of a part that was broken off are kept, but not among those of the walk that counts.
-      mkdir -p "$OUT/broken-off"
-      find "$OUT" -maxdepth 1 -name "walk_*.png" -newer "$MARK" -exec mv {} "$OUT/broken-off/" \;
-    fi
-  done
-  if [ $how != gone ] && [ -n "$way" ]; then
-    echo "$part: $how, in an emulator that draws with $OTHER_GPU; two that draw the usual way fell over" >> "$OUT/walk.result"
-  else
-    echo "$part: $how" >> "$OUT/walk.result"
-  fi
-  case $how in
-    failed) echo "::error::The part '$part' of the walk through the app failed"; wrong=$((wrong + 1)) ;;
-    gone) echo "::error::No emulator lived through the part '$part' of the walk: not two that draw the usual way, and not one that draws with $OTHER_GPU"; lost=$((lost + 1)) ;;
-  esac
-}
-
-# A look at the other way of drawing (see the first lines): the parts 'files' and 'reading' once more, each in a new
-# emulator that draws with $OTHER_GPU. What happens is written down and counts for nothing.
-control() {
-  local part walked state
-  echo "---- control: what this emulator has to draw with ----"
-  ls "$SDK/emulator/lib64" 2> /dev/null | grep -iE "gles|vulkan|angle|swiftshader|lavapipe" | paste -sd ' ' | cut -c1-400
-  ls "$SDK/emulator/lib64/vulkan" 2> /dev/null | paste -sd ' ' | cut -c1-400
-  mkdir -p "$OUT/control"
-  for part in files reading; do
-    if ! new_emulator "$OTHER_WAY"; then
-      echo "---- control ($part): no emulator came that draws with $OTHER_GPU ----"
-      return
-    fi
-    listen
-    python3 "$HERE/walk.py" "$OUT/control" "$part"
-    walked=$?
-    hush
-    state="$(telephone)"
-    awk '!seen[$0]++' "$SAID" | grep -E " (V|D|I|W|E)/ViewerDUO|E/AndroidRuntime" | sed -E 's/^[0-9-]+ //' | tail -n 30 | cut -c1-260
-    if [ $walked -eq 2 ] || [ "$state" != "device" ]; then
-      echo "---- control ($part): drawing with $OTHER_GPU the emulator fell over (the walk ended with $walked; the telephone: $state) ----"
+    if [ $how = gone ]; then
+      fell=$((fell + 1))
       last_words
+      if [ $fell -eq 1 ]; then
+        echo "::warning::The emulator stopped answering during the part '$part' of the walk. That says nothing about the app; the part is walked again in a new emulator."
+      elif [ $fell -eq 2 ]; then
+        echo "::warning::The emulator stopped answering twice during the part '$part' of the walk. The part is walked again in an emulator that draws another way ($OTHER_GPU)."
+      fi
     else
-      echo "---- control ($part): drawing with $OTHER_GPU the emulator lived through the part (the walk ended with $walked) ----"
-      if [ $walked -ne 0 ]; then python3 "$HERE/print_shots.py" "$OUT/control" walk_failed "$MARK"; fi
+      unfit=$((unfit + 1))
+      echo "::warning::During the part '$part' of the walk a notice of the telephone itself lay over the app, and what was tried then did not work. That says nothing about the app; the part is walked again in a new emulator."
     fi
+    # Pictures of a part that was broken off are kept, but not among those of the walk that counts.
+    mkdir -p "$OUT/broken-off"
+    find "$OUT" -maxdepth 1 -name "walk_*.png" -newer "$MARK" -exec mv {} "$OUT/broken-off/" \;
   done
+  if [ -n "$way" ]; then notes="$notes, in an emulator that draws with $OTHER_GPU"; fi
+  if [ $fell -gt 0 ]; then notes="$notes; emulators that fell over in this part: $fell"; fi
+  if [ $unfit -gt 0 ]; then notes="$notes; telephones that were not fit to be walked on: $unfit"; fi
+  case $how in
+    ok | failed) echo "$part: $how$notes" >> "$OUT/walk.result" ;;
+    *) echo "$part: not walked$notes" >> "$OUT/walk.result" ;;
+  esac
+  case $how in
+    ok) ;;
+    failed) echo "::error::The part '$part' of the walk through the app failed"; wrong=$((wrong + 1)) ;;
+    *) echo "::error::No emulator was found for the part '$part' of the walk in four tries: $fell fell over, $unfit were not fit to be walked on"; lost=$((lost + 1)) ;;
+  esac
 }
 
 adb install -r "$APK" || { echo "::error::The app could not be installed"; exit 1; }
 # The first time an app fills the screen the system explains how to leave it: not in our pictures.
 adb shell settings put secure immersive_mode_confirmations confirmed
 adb shell settings put system screen_off_timeout 1800000
+# The telephone's own home screen stops answering in one emulator in five here, and the system's notice of that lies
+# over whatever is in front and takes the touches meant for it. The system is asked not to show such notices (it
+# reads that when it is switched on, and every part of the walk begins with that); the walk looks out for one all the
+# same, and whether the app itself stopped answering is read in the log.
+adb shell settings put global hide_error_dialogs 1
 adb shell input keyevent 82
 adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null 2>&1
 rm -f "$OUT/walk.result"
@@ -380,7 +375,6 @@ for part in $PARTS; do
   case "$part" in
     pictures) take_pictures ;;
     start | reading | files) walk "$part" ;;
-    control) control ;;
     *) echo "::error::No such part: $part"; wrong=$((wrong + 1)) ;;
   esac
 done

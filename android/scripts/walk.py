@@ -8,8 +8,9 @@ The walk has three parts, each of which begins on a new reader's telephone and c
            down from the shelf again, and a file that is no book
 
 usage: walk.py <folder for pictures> [part ...]      (no part: all of them)
-exit code 1 if anything failed; 2 if the telephone stopped answering, which says nothing about the app: the part is
-not walked then, and whoever called has to walk it again on a telephone that answers.
+exit code 1 if anything failed; 2 if the telephone stopped answering; 4 if something did not work while a notice of
+the telephone itself lay over the app (its home screen not answering, say). Neither says anything about the app: the
+part is broken off there, and whoever called has to walk it again on a telephone that is fit for it.
 """
 import re, subprocess, sys, time
 import xml.etree.ElementTree as ET
@@ -23,10 +24,18 @@ part = PARTS[0]
 failed = []
 checks = 0
 told = set()
+# How often a notice about another app was found lying over the screen, and how often up to the last check.
+notices = 0
+judged = 0
 
 
 class Gone(Exception):
     """The telephone no longer answers. Nothing more can be asked of it, and nothing is waited for."""
+
+
+class Covered(Exception):
+    """Something did not work while a notice of the telephone itself lay over the app. A notice takes every touch
+    meant for what lies under it, so nothing is known about the app from that."""
 
 
 def answers():
@@ -90,6 +99,7 @@ def screen():
     A notice that another app is not answering (the telephone's own home screen, in the first minutes of an emulator)
     lies over everything and is nobody's fault here: it is told to wait and the screen is read again. The same notice
     about this app is a failure, written down once."""
+    global notices
     for attempt in range(4):
         nodes = everything()
         if nodes is None:
@@ -104,6 +114,8 @@ def screen():
                 check(False, "the app answers", f'the telephone says: "{whose}"')
             else:
                 print(f'      (the telephone says: "{whose}". Not the app; told to wait.)', flush=True)
+        if "Viewer DUO" not in whose:
+            notices += 1
         if wait is not None:
             tap(*centre(wait))
         time.sleep(2)
@@ -113,7 +125,9 @@ def screen():
 def settle(seconds=150):
     """A telephone that has just been switched on is busy with itself, and its home screen may not answer for a while.
     Waits until the home screen is there and nothing lies over it, twice in a row."""
+    global notices, judged
     began = time.time()
+    nodes = []
     adb("shell", "input", "keyevent", "KEYCODE_HOME")
     calm = 0
     while calm < 2 and time.time() - began < seconds:
@@ -122,6 +136,7 @@ def settle(seconds=150):
         notice = not_answering(nodes)
         if notice is not None:
             calm = 0
+            notices += 1
             if notice[1] is not None:
                 tap(*centre(notice[1]))
             if notice[0] not in told:
@@ -135,6 +150,12 @@ def settle(seconds=150):
     load = adb("shell", "cat", "/proc/loadavg").split()
     print(f"      the telephone was ready after {time.time() - began:.0f}s" + ("" if calm >= 2 else " (its home screen never came)")
           + (f"; its load: {load[0]}" if load else ""), flush=True)
+    if calm < 2:
+        shown = sorted({n.get("package", "") for n in nodes} - {""})
+        print(f"      at the end the screen was shown by: {', '.join(shown) or 'nobody that could be asked'}"
+              + (f"; {notices} times a notice lay over it" if notices else ""), flush=True)
+    # What lay over the home screen before the walk began is not held against what is tried from here on.
+    judged = notices
 
 
 def said(node):
@@ -274,8 +295,19 @@ def wait_for_page(wanted, seconds):
 
 
 def check(ok, what, seen=None):
-    """One thing that must be so. [seen]: what was found instead, written down if it is not so."""
-    global checks
+    """One thing that must be so. [seen]: what was found instead, written down if it is not so.
+
+    If it is not so and a notice of the telephone itself lay over the app since the last check, the walk ends here:
+    the touches meant for the app went to the notice."""
+    global checks, judged
+    covered = notices != judged
+    judged = notices
+    if not ok and covered:
+        print("void    " + what, flush=True)
+        if seen:
+            print("      seen: " + seen, flush=True)
+        snap(f"walk_void_{part}")
+        raise Covered(what)
     checks += 1
     print(("ok    " if ok else "FAILED") + "  " + what, flush=True)
     if not ok:
@@ -864,18 +896,26 @@ def main():
             check(False, f"the walk has a part called {part}")
 
 
-gone = None
+gone = covered = None
 try:
     main()
 except Gone as problem:
     gone = str(problem)
+except Covered as problem:
+    covered = str(problem)
 except Exception as problem:
     try:
         check(False, f"the walk went through without an error ({problem!r})")
     except Gone as later:
         gone = str(later)
+    except Covered as later:
+        covered = str(later)
 print(f"WALK: {' '.join(PARTS)}: {checks} checks, {len(failed)} failed", flush=True)
 if gone:
     print(f"WALK: THE TELEPHONE STOPPED ANSWERING ({gone}). What came after was not looked at.", flush=True)
     sys.exit(2)
+if covered:
+    print(f"WALK: A NOTICE OF THE TELEPHONE ITSELF LAY OVER THE APP when this was tried: {covered}. That it did not work"
+          " says nothing about the app; what came after was not looked at.", flush=True)
+    sys.exit(4)
 sys.exit(1 if failed else 0)

@@ -65,17 +65,27 @@ through the app as a reader would (`scripts/walk.py`). The walk has three parts:
   CBZ, pictures in a ZIP whose names are in Shift_JIS), one of them taken down from the shelf again, and a file that
   is no book.
 
-`scripts/ci_emulator.sh` runs all of it. No emulator is used for long: on the CI machines the emulator itself, with
-the whole telephone in it, falls over in the middle of a walk again and again. It is the emulator's own program for
-drawing without a graphics chip that goes astray (SwiftShader, the older one that speaks OpenGL): in the middle of a
-picture it takes an entry of a list by a number nobody set, far outside the list. Whose picture that is, the app's or
-the system's, is not known; this app's own shaders hold no lists. So every part begins in a newly started emulator
-(the same telephone, the app still on it), a part during which the emulator stops answering all the same is walked
-once more, and a third time in an emulator that draws another way (`-gpu swangle_indirect`). What the emulator, the
-telephone and the machine last said is printed each time, with what the machine kept of the emulator: where it stood,
-the numbers it was drawing with, and the shaders in its memory that take entries of lists by numbers they work out.
-The part `control` of the script walks through the app in emulators that draw the other way whatever happened before;
-it counts for nothing and is there to see whether those live.
+`scripts/ci_emulator.sh` runs all of it. No emulator is used for long: every part begins in a newly started emulator
+(the same telephone, the app still on it), and a part during which the emulator stops answering is walked once more:
+that says nothing about the app. After two that fell over the part is walked in an emulator that draws another way
+(`-gpu swangle_indirect`). What the emulator, the telephone and the machine last said is printed each time, with what
+the machine kept of the emulator: where it stood, the numbers it was drawing with, and the shaders in its memory that
+take entries of lists by numbers they work out.
+
+That is how the reason was found for which emulators fell over in walk after walk. The emulator's own program for
+drawing without a graphics chip (SwiftShader, the older one that speaks OpenGL) went astray in a picture of this
+app's shelf: the cloth of a cover was painted as one gradient of four colours. For more than two steps the system's
+drawing library takes the colours out of lists, by a number it works out for every dot, and that program read the
+lists at a number nobody had set. The mistake is the emulator's (one that draws with ANGLE lived through every walk),
+but the cover is painted in two layers of one step each now, which looks the same and is drawn without lists. A
+gradient of more than two steps (four colours, say) on a screen of this app would bring the trouble back; in a
+picture drawn into a bitmap (the desk, the pages) it does no harm.
+
+The telephone's own home screen stops answering in about one emulator in five, and the system's notice of that would
+lie over the app and take the touches meant for it. The script asks the system not to show such notices; whether the
+app itself stopped answering or fell over is read in the telephone's log instead. Should a notice lie over the app
+all the same when something is tried and does not work, the walk ends there (`walk.py` ends with 4) and the part is
+walked again in a new emulator.
 
 The APK is signed with a throwaway key for trying out. Each CI run makes a new key, so installing a newer build over
 an older one needs the older one uninstalled first. Nothing is signed for release and nothing is sent to a store.
