@@ -108,6 +108,8 @@ struct PageCurlView: UIViewRepresentable {
         var displayScale: CGFloat = 2
         weak var edge: UITapGestureRecognizer?
         private var panActive = false
+        /// Where the finger that may become a drag was set down.
+        private var panDown: CGPoint?
         private var pinchFired = false
 
         init(controller: CurlController) {
@@ -163,7 +165,17 @@ struct PageCurlView: UIViewRepresentable {
             let p = g.location(in: view)
             switch g.state {
             case .began:
-                panActive = controller.panBegan(at: p, moving: g.translation(in: view))
+                // The way the finger has come since it was set down. The system does not say: it counts the way
+                // from where it took the movement for a drag, and that is nothing yet when the drag begins. (So a
+                // drag was always turned by the side it began on, whichever way it went.)
+                var gone = panDown.map { CGPoint(x: p.x - $0.x, y: p.y - $0.y) } ?? g.translation(in: view)
+                if abs(gone.x) + abs(gone.y) < 4 {
+                    // Not known, or next to nothing: the way it is going now, as far as it goes in a thirtieth of a second.
+                    let v = g.velocity(in: view)
+                    gone = CGPoint(x: v.x / 30, y: v.y / 30)
+                }
+                panDown = nil
+                panActive = controller.panBegan(at: p, moving: gone)
             case .changed:
                 if panActive { controller.panMoved(to: p) }
             case .ended, .cancelled, .failed:
@@ -212,7 +224,10 @@ struct PageCurlView: UIViewRepresentable {
 
         /// The double tap in the middle must not hold back a tap on the edge, so it does not even look at touches there.
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-            guard let view, g is UITapGestureRecognizer else { return true }
+            guard let view else { return true }
+            // The first finger of what may become a drag: where it is set down is kept for `pan`.
+            if g is UIPanGestureRecognizer, g.numberOfTouches == 0 { panDown = touch.location(in: view) }
+            guard g is UITapGestureRecognizer else { return true }
             return (controller.turnDirection(forTapAt: touch.location(in: view)) != nil) == (g === edge)
         }
 
