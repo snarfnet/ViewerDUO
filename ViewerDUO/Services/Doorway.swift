@@ -77,6 +77,14 @@ final class Doorway: ObservableObject {
 
 /// SwiftUI does not hear of the icon's menu by itself.
 final class AppDoorman: NSObject, UIApplicationDelegate {
+    #if DEBUG
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        // Only in the builds the tests tap through, and only when one of them asks for it.
+        KeyboardProbe.start()
+        return true
+    }
+    #endif
+
     func application(_ application: UIApplication, configurationForConnecting session: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
         let scene = UISceneConfiguration(name: nil, sessionRole: session.role)
         scene.delegateClass = SceneDoorman.self

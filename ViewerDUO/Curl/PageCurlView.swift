@@ -322,6 +322,10 @@ final class CurlMTKView: MTKView {
     /// with the reader's menu; holding this place only while a keyboard is attached (asked of GameController) was
     /// tried against that and changed nothing there, so the page listens as it does in the app that is in use.
     func takeKeyboardFocusIfFree() {
+        #if DEBUG
+        // For the test that finds out where that keyboard comes from: does it come when the page does not listen?
+        if KeyboardProbe.pageDoesNotListen { return }
+        #endif
         guard window != nil, !isFirstResponder else { return }
         DispatchQueue.main.async { [weak self] in
             guard let self, let window = self.window, !self.isFirstResponder,
@@ -329,6 +333,15 @@ final class CurlMTKView: MTKView {
             self.becomeFirstResponder()
         }
     }
+
+    #if DEBUG
+    @discardableResult
+    override func resignFirstResponder() -> Bool {
+        let done = super.resignFirstResponder()
+        KeyboardProbe.letGo(done)
+        return done
+    }
+    #endif
 
     override var keyCommands: [UIKeyCommand]? {
         let left = UIKeyCommand(title: rightToLeft ? L10n.nextPage : L10n.previousPage, action: #selector(keyLeft),

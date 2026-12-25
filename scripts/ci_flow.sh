@@ -40,10 +40,14 @@ for TRY in 1 2; do
   xcrun simctl uninstall "$DEVICE" com.tokyonasu.ViewerDUO > /dev/null 2>&1 || true
 done
 echo "tested after $SECONDS s"
-grep -E "error:|Test Case|^AUDIT|^STUCK|^SLOW|^ISSUE|^NOT FETCHED|^NO MENU|^LEFT BEHIND|^TYPED|^KEYBOARD|^MENU|Executed [0-9]" flow.log | grep -v "/SourcePackages/" | sort -u -s -k1,1000 | cut -c1-900 || true
+grep -E "error:|Test Case|^AUDIT|^STUCK|^SLOW|^ISSUE|^NOT FETCHED|^NO MENU|^LEFT BEHIND|^TYPED|^KEYBOARD|^MENU|^KEYS|Executed [0-9]" flow.log | grep -v "/SourcePackages/" | sort -u -s -k1,1000 | cut -c1-900 || true
 if [ "$STATUS" != 0 ]; then tail -40 flow.log | cut -c1-400; fi
 AGAIN=$(grep -E "Test Case '.*' started.*Iteration 2 of" flow.log | sed -E "s/.*Test Case '-\[[^ ]+ ([A-Za-z0-9_]+)\]'.*/\1/" | sort -u | paste -sd ' ' -)
 if [ -n "$AGAIN" ]; then echo "::warning::Failed at first and run once more: $AGAIN (what they failed with is in the log, under ISSUE and STEPS)"; fi
+# What the app itself wrote down about the keyboard, where a test asked it to (KeyboardProbe.swift): who was asked to
+# hold the keys, and from where the keyboard of the screen was called up.
+PROBE="$(xcrun simctl get_app_container "$DEVICE" com.tokyonasu.ViewerDUO data 2>/dev/null)/tmp/keyboard_probe.txt"
+if [ -f "$PROBE" ]; then sed 's/^/PROBE /' "$PROBE" | cut -c1-1600 | head -900; fi
 # A keyboard where nothing had asked for one is worth a word even when every test passed in the end.
 if grep -q "^KEYBOARD" flow.log; then echo "::warning::A keyboard stood on the screen where nothing had asked for one (in the log under KEYBOARD; the picture is named keyboard or not_in_the_list)"; fi
 # What a test that failed did, step by step, up to where it failed: a picture of the end does not say how it got there.

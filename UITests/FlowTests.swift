@@ -618,6 +618,73 @@ final class FlowTests: XCTestCase {
         close()
     }
 
+    /// Not yet a test of the app: it finds out, on the machines these run on, what the keyboard of the screen has to
+    /// do with the reader's menu. It comes up with that menu there and not with the shelf's, and from outside nothing
+    /// says why. So the app is asked to write down who is asked to hold the keys and from where the keyboard is
+    /// called (KeyboardProbe, in builds for these tests only), and the menu is opened with the page listening for
+    /// keys as it does, and with the page told not to. It is also seen whether keys struck on a keyboard with keys
+    /// reach the page here at all: after the menus, since a key struck may change what these machines take to be
+    /// attached. Whatever is seen is written down; nothing is held against the app.
+    ///
+    /// Named to come last among the tests it runs with, for the same reason.
+    func testWhereTheKeyboardComesFrom() {
+        let usual = app.launchArguments
+        func begin(_ how: String, _ more: [String]) {
+            app.terminate()
+            app.launchArguments = usual + ["-keyboardProbe", "YES", "-probeTag", how.replacingOccurrences(of: " ", with: "_")] + more
+            app.launch()
+            open(guide)
+        }
+        func menu(_ how: String, _ picture: String) {
+            showControls()
+            let before = app.keyboards.firstMatch.exists
+            tap("表示と設定")
+            let settings = exactly("設定")
+            guard settings.waitForExistence(timeout: 6) else { return print("MENU \(how): it did not open") }
+            RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+            let shown = app.keyboards.firstMatch.exists
+            print("MENU \(how): a keyboard before it opened: \(before ? "yes" : "no"); with it open: \(shown ? "yes" : "no")\(shown ? "; " + keyboardHolder() : "")")
+            snap(picture)
+            // The menu goes with a tap beside it: at the very top, where nothing of the reader waits for a finger.
+            for x in [0.5, 0.3] where settings.exists {
+                app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.02)).tap()
+                let until = Date().addingTimeInterval(4)
+                while settings.exists, Date() < until { RunLoop.current.run(until: Date().addingTimeInterval(0.3)) }
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(1))
+            let left = app.keyboards.firstMatch.exists
+            print("MENU \(how): a keyboard after it went: \(left ? "yes" : "no")\(settings.exists ? "; the menu is still open" : "")")
+            if left { snap("keyboard_left") }
+        }
+        func keys(_ how: String) {
+            var from = place().page
+            for (key, called) in [(XCUIKeyboardKey.space.rawValue, "the long key"), (XCUIKeyboardKey.rightArrow.rawValue, "the arrow to the right")] {
+                // Should these machines not let a key be struck where no field waits for one, that is not the app's.
+                let lenient = XCTExpectedFailure.Options()
+                lenient.isStrict = false
+                XCTExpectFailure("a key struck with no field to take it", options: lenient) {
+                    app.typeKey(key, modifierFlags: [])
+                }
+                let until = Date().addingTimeInterval(6)
+                while place().page == from, Date() < until { RunLoop.current.run(until: Date().addingTimeInterval(0.3)) }
+                let now = place().page
+                print("KEYS \(how): \(called) \(now == from ? "turned nothing" : "turned the page from \(from) to \(now)")")
+                from = now
+            }
+        }
+        begin("the page listening for keys", [])
+        menu("with the page listening for keys", "menu_listening")
+        begin("the page not listening", ["-pageDoesNotListen", "YES"])
+        menu("with the page not listening", "menu_not_listening")
+        keys("with the page not listening")
+        begin("the page listening for keys again", [])
+        keys("with the page listening for keys")
+        menu("with the page listening for keys, after keys were struck", "menu_after_keys")
+        // The app as whatever comes next expects it: started the usual way.
+        app.terminate()
+        app.launchArguments = usual
+    }
+
     /// Pages that turn themselves, at a pace the reader sets.
     func testTurnsByItself() {
         open(guide)
