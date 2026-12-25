@@ -15,7 +15,7 @@ final class FlowTests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
         // The pace of pages that turn themselves begins where a new reader finds it, whatever an earlier test chose.
-        app.launchArguments = ["-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP", "-readerGuideShown", "YES", "-autoTurnSeconds", "20"]
+        app.launchArguments = ["-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP", "-readerGuideShown", "YES", "-autoTurnSeconds", "20", "-turningHand", "YES"]
         app.launch()
     }
 
@@ -388,9 +388,22 @@ final class FlowTests: XCTestCase {
         wait("the panel to step aside") { !longer.exists }
         wait("the page to turn by itself", 30) { place().page == from + 1 }
         snap("by_itself")
-        wait("the next page as well", 30) { place().page == from + 2 }
         tap("自動読書を止める")
         wait("the sign to go") { !button("自動読書を止める").exists }
+
+        // The hand alone can be sent away, right where the pages are set going; they turn all the same.
+        showControls()
+        tap("聴く・自動")
+        let hand = app.switches.matching(NSPredicate(format: "label CONTAINS %@", "手でめくる")).firstMatch
+        XCTAssertTrue(hand.waitForExistence(timeout: 8), "no switch for the hand beside the pace")
+        if hand.value as? String == "1" { hand.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap() }
+        wait("the hand to be sent away") { hand.value as? String == "0" }
+        snap("no_hand")
+        tap("5秒")
+        wait("the panel to step aside again") { !longer.exists }
+        wait("a page to turn without the hand", 30) { self.place().page == from + 2 }
+        tap("自動読書を止める")
+        wait("the sign to go again") { !self.button("自動読書を止める").exists }
         close()
     }
 

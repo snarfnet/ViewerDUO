@@ -100,6 +100,13 @@ struct ListenPanel: View {
                     }
                 }
             }
+            // With the hand or without it: the pages turn either way, and the choice is made where they are set going.
+            Toggle(isOn: Binding(get: { settings.turningHand }, set: { settings.tap(); settings.turningHand = $0 })) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L10n.t("手でめくる", "A hand turns the page")).font(DuoFont.body(15))
+                    Text(L10n.handOrNot).font(DuoFont.body(12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
         }
     }
 

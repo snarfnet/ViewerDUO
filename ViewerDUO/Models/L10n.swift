@@ -85,6 +85,7 @@ enum L10n {
     static var autoTurn: String { t("自動でめくる", "Turn pages automatically") }
     static var startAuto: String { t("自動めくりを始める", "Start turning pages") }
     static var paceHint: String { t("1ページにかける時間。＋と－で好きな長さに。", "The time each page stays. Set any length with + and −.") }
+    static var handOrNot: String { t("オンでは手があらわれてめくります。オフにすると、手は出ずにページだけがめくれます。", "On, a hand comes and turns each page. Off, the pages turn without it.") }
     static var paceShorter: String { t("短くする", "Shorter") }
     static var paceLonger: String { t("長くする", "Longer") }
     static var stopAuto: String { t("自動読書を止める", "Stop hands-free reading") }
