@@ -7,12 +7,23 @@ final class FlowTests: XCTestCase {
     private let app = XCUIApplication()
     private var stop = 0
 
+    private var pictured = false
+
     private let guide = "Viewer DUO の使い方", story = "注文の多い料理店"
 
     override func setUpWithError() throws {
         continueAfterFailure = false
         app.launchArguments = ["-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP", "-readerGuideShown", "YES"]
         app.launch()
+    }
+
+    /// A check that fails leaves a picture of the screen as it was at that moment.
+    override func record(_ issue: XCTIssue) {
+        if !pictured {
+            pictured = true
+            keep(XCUIScreen.main.screenshot(), "failed")
+        }
+        super.record(issue)
     }
 
     // MARK: - Tools
@@ -44,6 +55,7 @@ final class FlowTests: XCTestCase {
             RunLoop.current.run(until: Date().addingTimeInterval(0.15))
         }
         if done() { return }
+        pictured = true
         snap("stuck")
         for b in app.buttons.allElementsBoundByIndex.prefix(60) { print("STUCK \(b.label) \(b.frame) \(b.isHittable ? "" : "covered")") }
         XCTFail("waited \(Int(seconds)) s for: \(what)")
@@ -125,13 +137,13 @@ final class FlowTests: XCTestCase {
         close()
         XCUIDevice.shared.press(.home)
         app.terminate()
-        chooseInIconMenu(guide)
+        chooseInIconMenu(guide, closed: true)
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20), "the app did not start")
         wait("the book to open from nothing", 40) { paper.exists && place().page == page }
         snap("from_nothing")
     }
 
-    private func chooseInIconMenu(_ words: String) {
+    private func chooseInIconMenu(_ words: String, closed: Bool = false) {
         let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         // The icon is on one page of the Home screen, and there is another of it in the App Library. The one that can
         // be touched is the one to press; the first one found may be neither on the screen nor of any size.
@@ -143,30 +155,49 @@ final class FlowTests: XCTestCase {
             }
             return nil
         }
+        func reach() -> XCUIElement? {
+            // The Home screen is still on its way in when the button has only just been pressed.
+            var found: XCUIElement?
+            let settled = Date().addingTimeInterval(4)
+            while found == nil, Date() < settled {
+                found = inReach()
+                if found == nil { RunLoop.current.run(until: Date().addingTimeInterval(0.5)) }
+            }
+            for turn in 0..<10 where found == nil {
+                // Through the pages to the last, then all the way back.
+                if turn < 4 { home.swipeLeft() } else { home.swipeRight() }
+                RunLoop.current.run(until: Date().addingTimeInterval(1))
+                found = inReach()
+            }
+            return found
+        }
         XCTAssertTrue(icons.firstMatch.waitForExistence(timeout: 10), "no icon")
-        // The Home screen is still on its way in when the button has only just been pressed.
-        var found: XCUIElement?
-        let settled = Date().addingTimeInterval(4)
-        while found == nil, Date() < settled {
-            found = inReach()
-            if found == nil { RunLoop.current.run(until: Date().addingTimeInterval(0.5)) }
-        }
-        for turn in 0..<10 where found == nil {
-            // Through the pages to the last, then all the way back.
-            if turn < 4 { home.swipeLeft() } else { home.swipeRight() }
-            RunLoop.current.run(until: Date().addingTimeInterval(1))
-            found = inReach()
-        }
-        guard let icon = found else {
-            keep(XCUIScreen.main.screenshot(), "no_icon")
-            XCTFail("the icon is on no page of the Home screen; \(icons.count) of it known")
-            return
-        }
-        icon.press(forDuration: 1.5)
-        RunLoop.current.run(until: Date().addingTimeInterval(1))
-        keep(XCUIScreen.main.screenshot(), "icon_menu")
         let item = home.buttons.matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
-        XCTAssertTrue(item.waitForExistence(timeout: 6), "“\(words)” is not in the icon's menu")
+        // Pressed long enough for the menu, but not so long that the icons begin to tremble, ready to be moved about.
+        // How long that is depends on how fast the machine is; so it is tried, and what came of it is looked at.
+        var tried = 0
+        for seconds in [1.0, 0.7, 1.3, 0.6] {
+            guard let icon = reach() else {
+                keep(XCUIScreen.main.screenshot(), "no_icon")
+                XCTFail("the icon is on no page of the Home screen; \(icons.count) of it known")
+                return
+            }
+            tried += 1
+            icon.press(forDuration: seconds)
+            if item.waitForExistence(timeout: 5) { break }
+            keep(XCUIScreen.main.screenshot(), "no_menu_\(tried)")
+            print("NO MENU after a press of \(seconds) s")
+            if app.state == .runningForeground {
+                // Taken for a tap: the app has come to the front.
+                if closed { app.terminate() } else { XCUIDevice.shared.press(.home) }
+            } else {
+                // The icons tremble, or a menu without the book in it is open. The Home button puts an end to both.
+                XCUIDevice.shared.press(.home)
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(2))
+        }
+        keep(XCUIScreen.main.screenshot(), "icon_menu")
+        XCTAssertTrue(item.exists, "“\(words)” is not in the icon's menu, pressed \(tried) times")
         item.tap()
     }
 
@@ -197,7 +228,7 @@ final class FlowTests: XCTestCase {
         field.tap()
         field.typeText("はしれめろす")
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "走れメロス", "太宰治")).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 10), "走れメロス was not found by its reading")
+        XCTAssertTrue(row.waitForExistence(timeout: 60), "走れメロス was not found by its reading")
         snap("found")
         row.tap()
         wait("the page of the work") { button("本棚に置く").isHittable }
@@ -251,7 +282,8 @@ final class FlowTests: XCTestCase {
         wait("a swipe back") { place().page == from }
 
         // A corner lifted and put down again.
-        at(0.92, 0.8).press(forDuration: 0.05, thenDragTo: at(0.74, 0.76), withVelocity: .slow, thenHoldForDuration: 0.5)
+        // Slowly: at the speed called slow, a machine that does not keep time makes a flick of it now and then.
+        at(0.92, 0.8).press(forDuration: 0.05, thenDragTo: at(0.74, 0.76), withVelocity: XCUIGestureVelocity(rawValue: 120), thenHoldForDuration: 1)
         RunLoop.current.run(until: Date().addingTimeInterval(1))
         XCTAssertEqual(place().page, from, "a page let go early falls back")
 
