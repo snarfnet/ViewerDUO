@@ -175,12 +175,13 @@ class CurlView(context: Context) : GLSurfaceView(context), Choreographer.FrameCa
         val reflows = src?.isReflowable == true
         val rtl = if (reflows) look.style.vertical else look.rtl
         // A text can be printed on paper of any shape: a slim paperback on a telephone, a squarer page in an open
-        // book. Pictures and PDFs bring their own shape.
+        // book. Pictures and PDFs bring their own shape. The slimmest is the shape of a Japanese shinsho, a little
+        // slimmer than on the iPhone: telephones here are taller, and would show more desk than book.
         val aspect = when {
             src == null -> 1.45
             reflows -> {
                 val pw = if (spread) (room.width - gap) / 2 - 14 else room.width - 28
-                ((room.height - 28) / max(1.0, pw)).coerceIn(1.36, 1.64)
+                ((room.height - 28) / max(1.0, pw)).coerceIn(1.36, 1.74)
             }
             else -> src.aspect
         }
