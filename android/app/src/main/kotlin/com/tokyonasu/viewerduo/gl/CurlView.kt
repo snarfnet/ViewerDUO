@@ -111,6 +111,9 @@ class CurlView(context: Context) : GLSurfaceView(context), Choreographer.FrameCa
     private var frameAsked = false
 
     private var downAt = Point.Zero
+    /** Where the finger was when the device last told of it before it was lifted, and when that was (ms). */
+    private var toldAt = Point.Zero
+    private var toldTime = 0L
     private var dragging = false
     private var waiting = false
     private var wandered = false
@@ -621,6 +624,8 @@ class CurlView(context: Context) : GLSurfaceView(context), Choreographer.FrameCa
                 tracker?.recycle()
                 tracker = VelocityTracker.obtain().also { it.addMovement(e) }
                 downAt = p
+                toldAt = p
+                toldTime = e.eventTime
                 dragging = false
                 waiting = false
                 wandered = false
@@ -678,6 +683,8 @@ class CurlView(context: Context) : GLSurfaceView(context), Choreographer.FrameCa
             }
             MotionEvent.ACTION_MOVE -> {
                 tracker?.addMovement(e)
+                toldAt = p
+                toldTime = e.eventTime
                 if (pinching) {
                     if (e.pointerCount >= 2) {
                         val (at, apart) = fingers(e)
@@ -721,9 +728,27 @@ class CurlView(context: Context) : GLSurfaceView(context), Choreographer.FrameCa
             }
             MotionEvent.ACTION_UP -> {
                 tracker?.addMovement(e)
+                // A device that cannot keep up tells of where a finger was set down and where it was lifted, and of
+                // little or nothing in between. Lifted far from where it was set down, it has gone that way all the
+                // same: that is no tap where it was lifted, and the page it took is taken now.
+                if (!dragging && !waiting && !wandered && !pinching && !close.isClose && (p - downAt).length > slop) {
+                    wandered = true
+                    begin(downAt, p - downAt)
+                }
                 if (dragging) {
+                    // Where the finger is lifted is the last of its way: the page is let go there, not where the
+                    // last step that was told of left it.
+                    engine.update(p)
+                    refresh()
                     tracker?.computeCurrentVelocity(1000)
-                    val v = Point((tracker?.xVelocity ?: 0f) / density, (tracker?.yVelocity ?: 0f) / density)
+                    var v = Point((tracker?.xVelocity ?: 0f) / density, (tracker?.yVelocity ?: 0f) / density)
+                    // And the stretch nothing was told of was gone at some speed: the tracker, which was not told of
+                    // it either, takes the finger to have stood still.
+                    val untold = p - toldAt
+                    if (untold.length > slop) {
+                        val went = untold * (1000.0 / max(16L, e.eventTime - toldTime))
+                        if (went.length > v.length) v = went
+                    }
                     dragging = false
                     engine.endTurn(v, now())
                     keepMoving()
