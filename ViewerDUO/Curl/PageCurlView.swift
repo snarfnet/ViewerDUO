@@ -319,8 +319,8 @@ final class CurlMTKView: MTKView {
         if window != nil, !watchingForKeyboards {
             watchingForKeyboards = true
             let center = NotificationCenter.default
-            center.addObserver(self, selector: #selector(keyboardsChanged), name: .GCKeyboardDidConnect, object: nil)
-            center.addObserver(self, selector: #selector(keyboardsChanged), name: .GCKeyboardDidDisconnect, object: nil)
+            center.addObserver(self, selector: #selector(keyboardsChanged(_:)), name: .GCKeyboardDidConnect, object: nil)
+            center.addObserver(self, selector: #selector(keyboardsChanged(_:)), name: .GCKeyboardDidDisconnect, object: nil)
         }
         takeKeyboardFocusIfFree()
     }
@@ -339,7 +339,7 @@ final class CurlMTKView: MTKView {
     }
 
     /// A keyboard was attached or taken away while the book lay open.
-    @objc private func keyboardsChanged() {
+    @objc private func keyboardsChanged(_ note: Notification) {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             if GCKeyboard.coalesced == nil {
