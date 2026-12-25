@@ -27,6 +27,9 @@ jobs:
     name: android (build, pictures, walk)
     runs-on: ubuntu-latest
     timeout-minutes: 50
+    env:
+      # How every emulator of this job is started: the first by the step below, the others by the script it runs.
+      EMULATOR_OPTIONS: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
     steps:
       - uses: actions/checkout@v4
 
@@ -69,7 +72,9 @@ jobs:
         working-directory: android
         run: ./gradlew --stop
 
-      - name: Pictures of the app
+      # One step, several emulators: the script takes the pictures in the emulator started here and starts a new one
+      # for each part of the walk (see its first lines for why).
+      - name: Pictures of the app and a walk through it
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -78,46 +83,8 @@ jobs:
           profile: pixel_6
           # The hand that turns the pages is movement: it stays away where animations are switched off.
           disable-animations: false
-          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash android/scripts/ci_emulator.sh pictures
-
-      # The walk has an emulator of its own. Twice an emulator that had taken the pictures first went away in the
-      # middle of the walk, without a word; that says nothing about the app, but nothing was walked either. So the
-      # walk says how it went ("ok", "failed", or "gone" for an emulator that stopped answering), and after "gone" it
-      # is done once more, from the beginning, in a new emulator. Every check has to hold in one whole walk.
-      - name: A walk through the app
-        uses: reactivecircus/android-emulator-runner@v2
-        continue-on-error: true
-        with:
-          api-level: 34
-          target: google_apis
-          arch: x86_64
-          profile: pixel_6
-          disable-animations: false
-          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash android/scripts/ci_emulator.sh walk
-
-      - name: How the walk went
-        id: walked
-        run: echo "how=$(cat android-shots/walk.result 2> /dev/null || echo gone)" | tee -a "$GITHUB_OUTPUT"
-
-      - name: The walk once more, if the emulator stopped answering
-        if: steps.walked.outputs.how == 'gone'
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 34
-          target: google_apis
-          arch: x86_64
-          profile: pixel_6
-          disable-animations: false
-          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash android/scripts/ci_emulator.sh walk again
-
-      - name: The walk found something wrong
-        if: steps.walked.outputs.how == 'failed'
-        run: |
-          echo "::error::The walk through the app failed: see the step 'A walk through the app'"
-          exit 1
+          emulator-options: ${{ env.EMULATOR_OPTIONS }}
+          script: bash android/scripts/ci_emulator.sh
 
       - uses: actions/upload-artifact@v4
         if: always()

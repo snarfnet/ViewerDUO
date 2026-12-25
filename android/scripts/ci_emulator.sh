@@ -1,31 +1,66 @@
 #!/bin/bash
-# Run inside the emulator by .github/workflows/android.yml: installs the app that was just built and then either takes
-# pictures of its screens ("pictures") or uses it as a reader would ("walk", walk.py); with neither word, both. A small
-# copy of every picture is printed into the log, between "IMG-BEGIN name" and "IMG-END", as the iPhone app's scripts
-# do it. Nothing here leaves the machine.
+# Run inside the emulator by .github/workflows/android.yml: installs the app that was just built, takes pictures of
+# its screens and then uses it as a reader would (walk.py), part by part. A small copy of every picture is printed
+# into the log, between "IMG-BEGIN name" and "IMG-END", as the iPhone app's scripts do it. Nothing here leaves the
+# machine.
 #
-# The walk writes how it went into android-shots/walk.result: "ok", "failed" (something in the app is not as it should
-# be) or "gone" (the emulator stopped answering: nothing is known about the app, and the walk has to be done again).
-# "walk again" is that second walk; an emulator that stops under it as well is an error.
+# usage: ci_emulator.sh [pictures] [start] [reading] [files]        (nothing: all four, in this order)
+#
+# No emulator is used for long. On these machines one has gone away in the middle of a walk five times, without a
+# word, six to eleven minutes after it was started and never earlier. So the pictures are taken in the emulator the
+# workflow started, and every part of the walk begins with that one sent home and a new one started: the same
+# telephone, with the app still on it. If an emulator stops answering all the same, that says nothing about the app:
+# what it was doing is written down, and the part is done once more in a new one. A part during which that happens
+# twice is an error; so is a part in which the app does not do what it should.
 set -u
-WHAT="${1:-all}"
-AGAIN="${2:-}"
 APP=com.tokyonasu.viewerduo
 APK=android/app/build/outputs/apk/debug/app-debug.apk
 OUT=android-shots
 HERE="$(cd "$(dirname "$0")" && pwd)"
+SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+AVDS="${ANDROID_AVD_HOME:-$HOME/.android/avd}"
+export ANDROID_AVD_HOME="$AVDS"
+OPTIONS="${EMULATOR_OPTIONS:--no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none}"
+PARTS="${*:-pictures start reading files}"
 mkdir -p "$OUT"
 # Nothing asked of the telephone here takes a minute, and nothing may wait for ever for one that has stopped answering.
 ADB="$(command -v adb)"
 adb() { timeout 60 "$ADB" "$@"; }
 
-adb install -r "$APK" || { echo "::error::The app could not be installed"; exit 1; }
-# The first time an app fills the screen the system explains how to leave it: not in our pictures.
-adb shell settings put secure immersive_mode_confirmations confirmed
-adb shell settings put system screen_off_timeout 1800000
-adb shell input keyevent 82
-adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null 2>&1
-adb logcat -c
+born=1          # emulators so far; the first is the workflow's
+EMULATOR_SAID=  # where an emulator started here writes what it has to say (the first one writes into the log itself)
+wrong=0         # parts in which the app did not do what it should
+lost=0          # parts that could not be done because the emulator stopped answering twice
+
+telephone() { timeout 20 "$ADB" get-state 2>&1 | head -n 1; }
+emulator_runs() { pgrep -f qemu-system > /dev/null; }
+
+# Sends the emulator home and starts a new one with the same telephone in it.
+new_emulator() {
+  timeout 20 "$ADB" shell sync > /dev/null 2>&1
+  timeout 20 "$ADB" emu kill > /dev/null 2>&1
+  for _ in $(seq 40); do emulator_runs || break; sleep 1; done
+  if emulator_runs; then pkill -9 -f qemu-system; sleep 2; fi
+  # An emulator that fell over leaves its locks behind, and the next one would take the telephone for one in use.
+  rm -rf "$AVDS"/test.avd/*.lock
+  born=$((born + 1))
+  EMULATOR_SAID="$OUT/emulator-$born.txt"
+  # shellcheck disable=SC2086
+  nohup "$SDK/emulator/emulator" -port 5554 -avd test $OPTIONS > "$EMULATOR_SAID" 2>&1 &
+  local began
+  began=$(date +%s)
+  timeout 120 "$ADB" wait-for-device
+  until [ "$(timeout 10 "$ADB" shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = "1" ]; do
+    if [ $(($(date +%s) - began)) -gt 240 ]; then
+      echo "---- a new emulator (number $born) did not come up within four minutes; the last it said ----"
+      tail -n 40 "$EMULATOR_SAID" | cut -c1-300
+      return 1
+    fi
+    sleep 2
+  done
+  adb shell input keyevent 82
+  echo "---- a new emulator (number $born) was there after $(($(date +%s) - began)) s ----"
+}
 
 # start <extras...>: the app from cold, showing what the extras ask for.
 start() {
@@ -48,6 +83,66 @@ fresh() {
   sleep 1
   adb shell pm clear $APP > /dev/null
   sleep 3
+}
+
+# How the emulator and the machine it runs on are doing, and the telephone inside it, written down every ten seconds.
+watch_machine() {
+  while true; do
+    pid=$(pgrep -f qemu-system | head -n 1)
+    if [ -n "$pid" ] && [ -r "/proc/$pid/status" ]; then
+      emulator="$(awk '/^VmRSS|^RssAnon|^RssShmem/ {printf "%s %d MB  ", $1, $2 / 1024} /^Threads/ {printf "threads %d  ", $2}' "/proc/$pid/status" 2> /dev/null)maps $(wc -l < "/proc/$pid/maps" 2> /dev/null)"
+    else
+      emulator="gone"
+    fi
+    inside="$(timeout 5 "$ADB" shell "grep -E 'MemFree|MemAvailable' /proc/meminfo; cut -d' ' -f1 /proc/loadavg" 2> /dev/null | awk '/Mem/ {printf "%s %d MB  ", $1, $2 / 1024} !/Mem/ {printf "load %s", $1}')"
+    echo "$(date -u +%T)  emulator: ${emulator:-?}  machine: $(awk '/MemAvailable/ {printf "%d MB free", $2 / 1024}' /proc/meminfo), load $(cut -d' ' -f1 /proc/loadavg)  telephone: ${inside:-no answer}"
+    sleep 10
+  done
+}
+
+# What the telephone and its kernel say is written down as they say it: if the emulator stops answering, their last
+# words are still known. (A listener loses the telephone when the walk asks it for root, and finds it again.)
+listen() {
+  SAID="$(mktemp)"
+  KERNEL="$(mktemp)"
+  HOW="$(mktemp)"
+  HUSH="$(mktemp -u)"
+  MARK="$(mktemp)"
+  adb logcat -c
+  (while [ ! -e "$HUSH" ]; do "$ADB" logcat -v time >> "$SAID" 2>&1; sleep 2; done) &
+  (while [ ! -e "$HUSH" ]; do "$ADB" logcat -b kernel -v time >> "$KERNEL" 2>&1; sleep 2; done) &
+  watch_machine > "$HOW" 2>&1 &
+  watcher=$!
+}
+hush() {
+  touch "$HUSH"
+  kill "$watcher" 2> /dev/null
+  pkill -f "adb logcat" 2> /dev/null
+}
+
+# Everything that may say why an emulator went away.
+last_words() {
+  echo "---- the emulator's memory, the machine's and the telephone's in the last minutes ----"
+  tail -n 30 "$HOW"
+  if [ -n "$EMULATOR_SAID" ]; then
+    echo "---- the last the emulator itself said ----"
+    tail -n 30 "$EMULATOR_SAID" | cut -c1-300
+  fi
+  echo "---- the last the telephone said ----"
+  awk '!seen[$0]++' "$SAID" | grep -vE "WindowManagerShell: +(Checking filter|try handler|Delegate animation)|SearchTargetUtil" | tail -n 120 | cut -c1-260
+  echo "---- and its kernel ----"
+  awk '!seen[$0]++' "$KERNEL" | tail -n 40 | cut -c1-260
+  echo "---- the machine's own log ----"
+  sudo -n dmesg -T 2> /dev/null | tail -n 12 | cut -c1-260
+  sudo -n journalctl --since "-6min" --no-pager -o short 2> /dev/null | grep -viE "sudo|pam_unix|session (opened|closed)|systemd\[[0-9]+\]: (Started|Finished)" | tail -n 25 | cut -c1-260
+  echo "cores go to: $(cat /proc/sys/kernel/core_pattern 2> /dev/null)"
+  ls -la /var/crash 2> /dev/null | tail -n 4
+  echo "---- what the emulator left behind ----"
+  find /tmp/android-runner /tmp/android-"$(id -un)" "$HOME/.android" -maxdepth 4 -type f -newer "$MARK" \
+    \( -name "*.dmp" -o -path "*crash*" \) 2> /dev/null | head -n 12 | while read -r left; do
+    ls -la "$left"
+    case "$left" in *.dmp) python3 "$HERE/minidump.py" "$left" ;; esac
+  done
 }
 
 pictures() {
@@ -80,92 +175,95 @@ pictures() {
   start --es lang en --es shot hand --es book story --ei page 2;   snap 16_hand_en 8
   start --es lang en --es shot auto --es book guide --ei page 2;   snap 17_auto_en 8
   start --es lang en --es shot look --es book guide --ei page 2;   snap 18_look_en 8
+}
 
+# The pictures, taken once more in a new emulator if the first one did not live to take them all.
+take_pictures() {
+  local taken=0
+  for attempt in 1 2; do
+    if [ $attempt -eq 2 ]; then
+      echo "::warning::The emulator stopped answering while the pictures were taken; they are taken again in a new one."
+      new_emulator || break
+    fi
+    listen
+    pictures
+    hush
+    # A picture that was not taken is an empty file, and a run without its pictures has shown nothing.
+    taken=$(find "$OUT" -maxdepth 1 -name "[01]*.png" -size +10k | wc -l)
+    if [ "$taken" -eq 18 ]; then break; fi
+    echo "---- $taken of 18 pictures were taken; the telephone: $(telephone); the emulator: $(emulator_runs && echo running || echo gone) ----"
+    if [ "$(telephone)" = "device" ]; then break; fi
+    last_words
+  done
+  awk 'NR % 6 == 1' "$HOW"
   python3 "$HERE/print_shots.py" "$OUT" 0
   python3 "$HERE/print_shots.py" "$OUT" 1
-  # A picture that was not taken is an empty file, and a run without its pictures has shown nothing.
-  taken=$(find "$OUT" -maxdepth 1 -name "[01]*.png" -size +10k | wc -l)
   if [ "$taken" -ne 18 ]; then
-    echo "::error::$taken of 18 pictures were taken (the telephone: $(timeout 20 "$ADB" get-state 2>&1 | head -n 1))"
-    exit 1
+    echo "::error::$taken of 18 pictures were taken"
+    wrong=$((wrong + 1))
   fi
 }
 
-# How the emulator and the machine it runs on are doing, written down every ten seconds: an emulator has twice gone
-# away in the middle of a walk without a word.
-watch_machine() {
-  while true; do
-    pid=$(pgrep -f qemu-system | head -n 1)
-    if [ -n "$pid" ]; then
-      emulator="$(awk '/VmRSS/ {printf "%d MB", $2 / 1024}' /proc/$pid/status 2> /dev/null)"
-    else
-      emulator="gone"
-    fi
-    echo "$(date -u +%T)  emulator: ${emulator:-?}  machine: $(awk '/MemAvailable/ {printf "%d MB free", $2 / 1024}' /proc/meminfo), load $(cut -d' ' -f1 /proc/loadavg)"
-    sleep 10
-  done
-}
-
-# As a reader: open a book, turn a page, let the pages turn themselves, with the hand and without, hand books over
-# from another app and take one down again.
+# One part of the walk (walk.py), in a new emulator.
 walk() {
-  # Pictures of a walk that was broken off are kept, but not among those of the walk that counts.
-  if [ -n "$AGAIN" ]; then
-    mkdir -p "$OUT/first-walk"
-    mv "$OUT"/walk_* "$OUT/first-walk/" 2> /dev/null
-  fi
-  rm -f "$OUT/walk.result"
-  fresh
-  # What the telephone says is written down here as it says it: if it stops answering, its last words are still known.
-  SAID="$(mktemp)"
-  HOW="$(mktemp)"
-  adb logcat -c
-  "$ADB" logcat -v time > "$SAID" 2>&1 &
-  listener=$!
-  watch_machine > "$HOW" 2>&1 &
-  watcher=$!
-  python3 "$HERE/walk.py" "$OUT"
-  walked=$?
-  kill $listener $watcher 2> /dev/null
+  local part=$1 how=gone walked state
+  for attempt in 1 2; do
+    if ! new_emulator; then continue; fi
+    listen
+    python3 "$HERE/walk.py" "$OUT" "$part"
+    walked=$?
+    hush
+    state="$(telephone)"
+    python3 "$HERE/print_shots.py" "$OUT" walk_ "$MARK"
+    echo "---- $part: the telephone: $state; the emulator: $(emulator_runs && echo running || echo gone) ----"
+    echo "---- the emulator's memory, the machine's and the telephone's, once a minute ----"
+    awk 'NR % 6 == 1' "$HOW"
+    echo "---- what the app wrote to the log, and how long each start took ----"
+    awk '!seen[$0]++' "$SAID" | grep -E " (V|D|I|W|E)/ViewerDUO|E/AndroidRuntime" | tail -n 120
+    awk '!seen[$0]++' "$SAID" | grep -E "Displayed $APP|ANR in |Process $APP .*has died" | sed -E 's/^[0-9-]+ //' | tail -n 80
 
-  python3 "$HERE/print_shots.py" "$OUT" walk_
-  # Nothing below may wait for a telephone that is gone: a walk that ended that way once held the whole run for 18 minutes.
-  telephone="$(timeout 20 "$ADB" get-state 2>&1 | head -n 1)"
-  echo "---- the telephone: $telephone; the emulator: $(pgrep -f qemu-system > /dev/null && echo running || echo gone) ----"
-  echo "---- the emulator's memory and the machine's, once a minute ----"
-  awk 'NR % 6 == 1' "$HOW"
-  echo "---- what the app wrote to the log, and how long each start took ----"
-  grep -E " (V|D|I|W|E)/ViewerDUO|E/AndroidRuntime" "$SAID" | tail -n 120
-  grep -E "Displayed $APP|ANR in $APP|Process $APP .*has died" "$SAID" | sed -E 's/^[0-9-]+ //' | tail -n 80
-
-  how=failed
-  if [ $walked -eq 0 ]; then how=ok; fi
-  if [ $walked -eq 2 ] || { [ $walked -ne 0 ] && [ "$telephone" != "device" ]; }; then how=gone; fi
-  echo $how > "$OUT/walk.result"
-  if [ $how != ok ]; then
-    echo "---- the last the telephone said ----"
-    grep -vE "WindowManagerShell: +(Checking filter|try handler|Delegate animation)|SearchTargetUtil" "$SAID" | tail -n 160 | cut -c1-260
-  fi
-  if [ $how = gone ]; then
-    echo "---- the emulator's memory and the machine's in its last minutes ----"
-    tail -n 30 "$HOW"
-    echo "---- what the machine's own log says about it ----"
-    sudo -n dmesg -T 2> /dev/null | grep -iE "out of memory|oom-kill|killed process|segfault|general protection|traps:|kvm|qemu" | tail -n 25
-    if [ -n "$AGAIN" ]; then
-      echo "::error::The emulator stopped answering during the second walk as well"
-    else
-      echo "::warning::The emulator stopped answering during the walk. That says nothing about the app; the walk is done again in a new emulator."
+    how=failed
+    if [ $walked -eq 0 ]; then how=ok; fi
+    if [ $walked -eq 2 ] || { [ $walked -ne 0 ] && [ "$state" != "device" ]; }; then how=gone; fi
+    if [ $how != gone ]; then
+      if [ $how = failed ]; then
+        echo "---- the last the telephone said ----"
+        awk '!seen[$0]++' "$SAID" | grep -vE "WindowManagerShell: +(Checking filter|try handler|Delegate animation)|SearchTargetUtil" | tail -n 160 | cut -c1-260
+      fi
+      break
     fi
-    exit 3
-  fi
-  if [ $how = failed ]; then
-    echo "::error::The walk through the app failed"
-    exit 1
-  fi
+    last_words
+    if [ $attempt -eq 1 ]; then
+      echo "::warning::The emulator stopped answering during the part '$part' of the walk. That says nothing about the app; the part is walked again in a new emulator."
+      # Pictures of a part that was broken off are kept, but not among those of the walk that counts.
+      mkdir -p "$OUT/broken-off"
+      find "$OUT" -maxdepth 1 -name "walk_*.png" -newer "$MARK" -exec mv {} "$OUT/broken-off/" \;
+    fi
+  done
+  echo "$part: $how" >> "$OUT/walk.result"
+  case $how in
+    failed) echo "::error::The part '$part' of the walk through the app failed"; wrong=$((wrong + 1)) ;;
+    gone) echo "::error::The emulator stopped answering twice during the part '$part' of the walk"; lost=$((lost + 1)) ;;
+  esac
 }
 
-case "$WHAT" in
-  pictures) pictures ;;
-  walk) walk ;;
-  *) pictures; walk ;;
-esac
+adb install -r "$APK" || { echo "::error::The app could not be installed"; exit 1; }
+# The first time an app fills the screen the system explains how to leave it: not in our pictures.
+adb shell settings put secure immersive_mode_confirmations confirmed
+adb shell settings put system screen_off_timeout 1800000
+adb shell input keyevent 82
+adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null 2>&1
+rm -f "$OUT/walk.result"
+
+for part in $PARTS; do
+  case "$part" in
+    pictures) take_pictures ;;
+    start | reading | files) walk "$part" ;;
+    *) echo "::error::No such part: $part"; wrong=$((wrong + 1)) ;;
+  esac
+done
+
+echo "---- emulators used: $born; parts in which the app failed: $wrong; parts lost to an emulator: $lost ----"
+cat "$OUT/walk.result" 2> /dev/null
+if [ $wrong -gt 0 ]; then exit 1; fi
+if [ $lost -gt 0 ]; then exit 3; fi

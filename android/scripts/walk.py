@@ -1,19 +1,26 @@
 """Uses the app in the emulator as a reader would, and says what did not go as it should.
 
-Opens the guide from a new shelf, turns a page with a tap, sets the time a page stays, lets the pages turn themselves
-with the hand and without it, and looks whether the place and the choices are still there after the app was closed.
+The walk has three parts, each of which begins on a new reader's telephone and can be walked by itself:
+  start    the app from cold, again and again: it must come every time
+  reading  the guide from a new shelf: pages turned by a tap and by a finger drawn across them, the time a page stays,
+           pages that turn themselves with the hand and without it, place and choices kept after the app was closed
+  files    books handed over by another app (a text in Shift_JIS, a PDF, pictures in archives), one of them taken
+           down from the shelf again, and a file that is no book
 
-usage: walk.py <folder for pictures>
-exit code 1 if anything failed; 2 if the telephone stopped answering, which says nothing about the app: the walk is
-not done then, and whoever called has to walk again on a telephone that answers.
+usage: walk.py <folder for pictures> [part ...]      (no part: all of them)
+exit code 1 if anything failed; 2 if the telephone stopped answering, which says nothing about the app: the part is
+not walked then, and whoever called has to walk it again on a telephone that answers.
 """
 import re, subprocess, sys, time
 import xml.etree.ElementTree as ET
 
 APP = "com.tokyonasu.viewerduo"
 OUT = sys.argv[1] if len(sys.argv) > 1 else "."
+PARTS = sys.argv[2:] or ["start", "reading", "files"]
+part = PARTS[0]
 failed = []
 checks = 0
+told = set()
 
 
 class Gone(Exception):
@@ -51,19 +58,81 @@ def snap(name):
     open(f"{OUT}/{name}.png", "wb").write(data)
 
 
-def screen():
-    """Everything the app has on the screen that says what it is: a list of nodes with their attributes. What others
-    show is left out: the launcher writes the app's name under its picture, and that is not the app."""
+def everything():
+    """All that is on the screen, whoever shows it: a list of nodes with their attributes. None if the telephone
+    could not say."""
     for attempt in range(3):
         if "dumped" not in adb("shell", "uiautomator", "dump", "/sdcard/window.xml", timeout=25):
             time.sleep(1)
             continue
         text = adb("exec-out", "cat", "/sdcard/window.xml", timeout=25)
         try:
-            return [n.attrib for n in ET.fromstring(text).iter("node") if n.get("package") == APP]
+            return [n.attrib for n in ET.fromstring(text).iter("node")]
         except ET.ParseError:
             time.sleep(1)
+    return None
+
+
+def not_answering(nodes):
+    """The system's notice that some app is not answering, if it lies over the screen: (whose it is, its "Wait")."""
+    notice = next((n for n in nodes if "isn't responding" in n.get("text", "")), None)
+    if notice is None:
+        return None
+    return notice["text"], next((n for n in nodes if n.get("text") == "Wait"), None)
+
+
+def screen():
+    """Everything the app has on the screen that says what it is: a list of nodes with their attributes. What others
+    show is left out: the launcher writes the app's name under its picture, and that is not the app.
+
+    A notice that another app is not answering (the telephone's own home screen, in the first minutes of an emulator)
+    lies over everything and is nobody's fault here: it is told to wait and the screen is read again. The same notice
+    about this app is a failure, written down once."""
+    for attempt in range(4):
+        nodes = everything()
+        if nodes is None:
+            return []
+        notice = not_answering(nodes)
+        if notice is None:
+            return [n for n in nodes if n.get("package") == APP]
+        whose, wait = notice
+        if whose not in told:
+            told.add(whose)
+            if "Viewer DUO" in whose:
+                check(False, "the app answers", f'the telephone says: "{whose}"')
+            else:
+                print(f'      (the telephone says: "{whose}". Not the app; told to wait.)', flush=True)
+        if wait is not None:
+            tap(*centre(wait))
+        time.sleep(2)
     return []
+
+
+def settle(seconds=150):
+    """A telephone that has just been switched on is busy with itself, and its home screen may not answer for a while.
+    Waits until the home screen is there and nothing lies over it, twice in a row."""
+    began = time.time()
+    adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    calm = 0
+    while calm < 2 and time.time() - began < seconds:
+        time.sleep(3)
+        nodes = everything() or []
+        notice = not_answering(nodes)
+        if notice is not None:
+            calm = 0
+            if notice[1] is not None:
+                tap(*centre(notice[1]))
+            if notice[0] not in told:
+                told.add(notice[0])
+                print(f'      (the telephone says: "{notice[0]}"; told to wait)', flush=True)
+            continue
+        home = any("launcher" in n.get("package", "") for n in nodes)
+        calm = calm + 1 if home else 0
+        if not home:
+            adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    load = adb("shell", "cat", "/proc/loadavg").split()
+    print(f"      the telephone was ready after {time.time() - began:.0f}s" + ("" if calm >= 2 else " (its home screen never came)")
+          + (f"; its load: {load[0]}" if load else ""), flush=True)
 
 
 def said(node):
@@ -141,6 +210,11 @@ def tap(x, y):
     adb("shell", "input", "tap", str(x), str(y))
 
 
+def draw(w, h, a, b):
+    """A finger drawn quickly across the page at half its height, from one place to another (parts of its width)."""
+    adb("shell", "input", "swipe", str(int(w * a)), str(h // 2), str(int(w * b)), str(h // 2), "160")
+
+
 def tap_on(what, wait=1.2, **how):
     """Taps the thing found; False (and a failure written down) if it is not on the screen."""
     node = None
@@ -196,7 +270,7 @@ def check(ok, what, seen=None):
         if seen:
             print("      seen: " + seen, flush=True)
         failed.append(what)
-        snap(f"walk_failed_{len(failed)}")
+        snap(f"walk_failed_{part}_{len(failed)}")
     return ok
 
 
@@ -240,7 +314,7 @@ def launch(seconds=30):
 
 def stuck(name):
     """The app did not come: writes down everything that may say why."""
-    snap(f"walk_stuck_{name}")
+    snap(f"walk_stuck_{part}_{name}")
     pid = adb("shell", "pidof", APP).strip()
     print(f"---- the app did not come ({name}); its process: {pid or 'none'}")
     windows = adb("shell", "dumpsys", "window", "windows")
@@ -313,10 +387,10 @@ def fresh():
 
 
 def soak(times):
-    """The app from cold, again and again, and twice from nothing: it must come every time."""
+    """The app from cold, again and again, and three times from nothing: it must come every time."""
     missing = 0
     for i in range(times):
-        if i in (times // 3, 2 * times // 3):
+        if i in (0, times // 3, 2 * times // 3):
             fresh()
         began = time.time()
         lacks = launch(25)
@@ -382,16 +456,38 @@ def handed_over(w, h):
     comic = True
     try:
         from PIL import Image, ImageDraw
+
+        def drawn(n):
+            """A page of a picture book: the bar at its top is as many steps long as the page's number."""
+            picture = Image.new("RGB", (800, 1200), (250, 246, 236))
+            pen = ImageDraw.Draw(picture)
+            pen.rectangle([60, 60, 740, 1140], outline=(40, 30, 20), width=8)
+            pen.ellipse([250, 400, 550, 700], fill=(200 - 40 * n, 90, 50 * n))
+            pen.rectangle([100, 100, 100 + 90 * n, 190], fill=(40, 30, 20))
+            held = io.BytesIO()
+            picture.save(held, "PNG")
+            return held.getvalue()
+
         with zipfile.ZipFile(f"{folder}/three.cbz", "w") as archive:
             for n in range(1, 4):
-                picture = Image.new("RGB", (800, 1200), (250, 246, 236))
-                pen = ImageDraw.Draw(picture)
-                pen.rectangle([60, 60, 740, 1140], outline=(40, 30, 20), width=8)
-                pen.ellipse([250, 400, 550, 700], fill=(200 - 50 * n, 90, 60 * n))
-                pen.rectangle([100, 100, 100 + 90 * n, 190], fill=(40, 30, 20))
-                held = io.BytesIO()
-                picture.save(held, "PNG")
-                archive.writestr(f"{n:03d}.png", held.getvalue())
+                archive.writestr(f"{n:03d}.png", drawn(n))
+        # A comic as a Japanese Windows packs it: a folder for each chapter, the names in Shift_JIS and nothing in the
+        # archive that says so, the last page packed first. (Python writes such names as UTF-8 and says so; the
+        # archive is therefore packed with stand-ins of the same length, which are then written over.)
+        pages = [("第02話/002.png", 4), ("第02話/001.png", 3), ("第01話/002.png", 2), ("第01話/001.png", 1)]
+        held, stand_ins = io.BytesIO(), []
+        with zipfile.ZipFile(held, "w") as archive:
+            for i, (name, n) in enumerate(pages):
+                raw = name.encode("cp932")
+                stand_in = (f"{i:04d}" + "_" * len(raw))[:len(raw)]
+                stand_ins.append((stand_in.encode("ascii"), raw))
+                archive.writestr(stand_in, drawn(n))
+        packed = held.getvalue()
+        for stand_in, raw in stand_ins:
+            if packed.count(stand_in) != 2:
+                raise ValueError("a stand-in for a name is not in the archive twice")
+            packed = packed.replace(stand_in, raw)
+        open(f"{folder}/mukashi.zip", "wb").write(packed)
     except ImportError:
         comic = False
         print("      (no pictures can be made here: the archive of pictures is not tried)")
@@ -407,6 +503,10 @@ def handed_over(w, h):
     check(wait_for_page(2, 8) == 2, "it is read from right to left: a tap on the left edge turns to page 2")
     time.sleep(1.5)
     snap("walk_8_handed_text_2")
+    draw(w, h, 0.58, 0.92)
+    check(wait_for_page(3, 8) == 3, "a swipe to the right that begins on the right half goes on to page 3")
+    draw(w, h, 0.42, 0.08)
+    check(wait_for_page(2, 8) == 2, "and one to the left that begins on the left half goes back to page 2")
     to_the_shelf()
     nodes = screen()
     check(find(nodes, desc="走れメロス") is not None, "it stands on the shelf under the name in its first line",
@@ -425,6 +525,13 @@ def handed_over(w, h):
         check((at, count) == (1, 3), "an archive of three pictures opens with three pages", f"page {at} of {count}")
         time.sleep(1.5)
         snap("walk_10_handed_pictures")
+        to_the_shelf()
+
+        hand_over(folder, "mukashi.zip", "application/zip")
+        at, count = opened()
+        check((at, count) == (1, 4), "an archive packed on a Japanese Windows, its names in Shift_JIS, opens with its four pages", f"page {at} of {count}")
+        time.sleep(1.5)
+        snap("walk_11_handed_windows_archive")
         to_the_shelf()
 
 
@@ -490,6 +597,13 @@ def taken_down():
     snap("walk_13_shelf_after")
 
 
+def memory(when):
+    """What the app holds, as the system counts it: a book that was closed must not stay behind."""
+    lines = adb("shell", "dumpsys", "meminfo", APP).splitlines()
+    kept = [" ".join(l.split()) for l in lines if re.search(r"TOTAL PSS|Java Heap|Native Heap|Graphics|Views:|Activities:|AppContexts", l)]
+    print(f"      what the app holds {when}: " + " | ".join(kept)[:420], flush=True)
+
+
 def open_auto_panel(w, h):
     """The controls, then the sheet where pages are set going."""
     if find(screen(), desc="自動でめくる") is None:
@@ -498,13 +612,12 @@ def open_auto_panel(w, h):
     return tap_on("the button for automatic turning", desc="自動でめくる")
 
 
-def main():
-    w, h = size()
-    soak(12)
+def reading(w, h):
     fresh()
     if not check(start(), "the app starts"):
         return
     check(find(screen(), desc="Viewer DUO の使い方") is not None, "a new shelf has the guide on it")
+    memory("at the shelf")
     if not tap_on("the guide", wait=7, desc="Viewer DUO の使い方"):
         return
     check(page() == 1, "the guide opens at its first page")
@@ -518,6 +631,17 @@ def main():
     check(wait_for_page(1, 6) == 1, "a tap on the left edge turns back to page 1")
     tap(int(w * 0.94), h // 2)
     check(wait_for_page(2, 6) == 2, "and forward again")
+
+    # A finger drawn across the page turns it the way it goes, on whichever half it was set down: the thumb of the hand
+    # that holds the telephone does not reach across.
+    draw(w, h, 0.78, 0.3)
+    check(wait_for_page(3, 6) == 3, "a swipe to the left turns to page 3")
+    draw(w, h, 0.22, 0.7)
+    check(wait_for_page(2, 6) == 2, "a swipe to the right turns back to page 2")
+    draw(w, h, 0.42, 0.08)
+    check(wait_for_page(3, 6) == 3, "a swipe to the left that begins on the left half turns to page 3 as well")
+    draw(w, h, 0.58, 0.92)
+    check(wait_for_page(2, 6) == 2, "and one to the right that begins on the right half turns back")
 
     # The time a page stays: any length, by the second.
     if not open_auto_panel(w, h):
@@ -578,10 +702,34 @@ def main():
     check(find(screen(), text="5秒ごと") is not None, "the pace of five seconds was kept")
     hand_is(False, "and so was the hand switched off")
     snap("walk_7_kept")
+    memory("with the book open again")
 
+
+def files(w, h):
+    fresh()
+    if not check(start(), "the app starts"):
+        return
+    memory("at the shelf")
     handed_over(w, h)
+    memory("after four books were opened and closed")
     taken_down()
     refused()
+
+
+def main():
+    global part
+    w, h = size()
+    for part in PARTS:
+        print(f"WALK: {part}", flush=True)
+        settle()
+        if part == "start":
+            soak(12)
+        elif part == "reading":
+            reading(w, h)
+        elif part == "files":
+            files(w, h)
+        else:
+            check(False, f"the walk has a part called {part}")
 
 
 gone = None
@@ -594,7 +742,7 @@ except Exception as problem:
         check(False, f"the walk went through without an error ({problem!r})")
     except Gone as later:
         gone = str(later)
-print(f"WALK: {checks} checks, {len(failed)} failed", flush=True)
+print(f"WALK: {' '.join(PARTS)}: {checks} checks, {len(failed)} failed", flush=True)
 if gone:
     print(f"WALK: THE TELEPHONE STOPPED ANSWERING ({gone}). What came after was not looked at.", flush=True)
     sys.exit(2)

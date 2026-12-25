@@ -51,8 +51,19 @@ After the iPhone app's page turning or reading of texts was changed on purpose, 
 
 `.github/workflows/android.yml` runs for `dev/**` branches when something under `android/` changes. It tests `core`,
 builds the app, keeps the APK as the artifact **ViewerDUO-android-debug**, takes pictures in an emulator and walks
-through the app (`scripts/walk.py`: turning by tap, setting the pace, pages that turn themselves with and without the
-hand, place and choices kept).
+through the app as a reader would (`scripts/walk.py`). The walk has three parts:
+
+- `start`: the app from cold, twelve times, three of them on a new reader's telephone;
+- `reading`: pages turned by a tap and by a finger drawn across them (from either half of the page), the time a page
+  stays, pages that turn themselves with and without the hand, place and choices kept after the app was closed;
+- `files`: books handed over by another app (a text in Shift_JIS, a PDF, pictures in a CBZ, pictures in a ZIP whose
+  names are in Shift_JIS), one of them taken down from the shelf again, and a file that is no book.
+
+`scripts/ci_emulator.sh` runs all of it. No emulator is used for long: on the CI machines one has gone away without a
+word in the middle of a walk, several times, always more than six minutes after it was started. So every part begins
+in a newly started emulator (the same telephone, the app still on it), and a part during which the emulator stops
+answering all the same is walked once more; what the emulator, the telephone and the machine last said is printed
+then. Why the emulator goes away is not known yet.
 
 The APK is signed with a throwaway key for trying out. Each CI run makes a new key, so installing a newer build over
 an older one needs the older one uninstalled first. Nothing is signed for release and nothing is sent to a store.
