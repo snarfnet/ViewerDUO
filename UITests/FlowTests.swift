@@ -8,6 +8,7 @@ final class FlowTests: XCTestCase {
     private var stop = 0
 
     private var pictured = false
+    private var issues = 0
 
     private let guide = "Viewer DUO の使い方", story = "注文の多い料理店"
 
@@ -17,11 +18,13 @@ final class FlowTests: XCTestCase {
         app.launch()
     }
 
-    /// A check that fails leaves a picture of the screen as it was at that moment.
+    /// Whatever is held against a test leaves a picture of the screen as it was at that moment, and its words in the
+    /// log: not all of it fails the test, and what does not is otherwise never seen.
     override func record(_ issue: XCTIssue) {
-        if !pictured {
-            pictured = true
-            keep(XCUIScreen.main.screenshot(), "failed")
+        print("ISSUE \(issue.type.rawValue) \(issue.compactDescription)")
+        if !pictured, issues < 3 {
+            issues += 1
+            keep(XCUIScreen.main.screenshot(), "issue")
         }
         super.record(issue)
     }
@@ -335,6 +338,15 @@ final class FlowTests: XCTestCase {
             let hand = app.switches.matching(NSPredicate(format: "label CONTAINS %@", "手でめくる")).firstMatch
             for _ in 0..<8 where !(hand.exists && hand.isHittable) { app.swipeUp() }
             XCTAssertTrue(hand.exists, "no switch for the hand in the settings")
+            // What can be hit is not yet in reach: with only its upper edge on the screen, a tap on its middle falls
+            // below the glass. The list is drawn up until the switch stands well inside.
+            let window = app.windows.firstMatch
+            let floor = window.frame.maxY - 110
+            for _ in 0..<4 where hand.frame.midY > floor {
+                window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62))
+                    .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)))
+                RunLoop.current.run(until: Date().addingTimeInterval(0.8))
+            }
             if !on { snap("switch") }
             if (hand.value as? String == "1") != on { hand.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap() }
             wait("the switch to go \(on ? "on" : "off")") { (hand.value as? String == "1") == on }

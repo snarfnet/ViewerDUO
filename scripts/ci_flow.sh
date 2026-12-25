@@ -29,7 +29,7 @@ for TRY in 1 2; do
   echo "the tests did not come up, try $TRY"
 done
 echo "tested after $SECONDS s"
-grep -E "error:|Test Case|^AUDIT|^STUCK|^NOT FETCHED|^NO MENU|Executed [0-9]" flow.log | grep -v "/SourcePackages/" | sort -u -s -k1,1000 | cut -c1-400 || true
+grep -E "error:|Test Case|^AUDIT|^STUCK|^ISSUE|^NOT FETCHED|^NO MENU|Executed [0-9]" flow.log | grep -v "/SourcePackages/" | sort -u -s -k1,1000 | cut -c1-400 || true
 if [ "$STATUS" != 0 ]; then tail -40 flow.log | cut -c1-400; fi
 for R in $(ls -t ~/Library/Logs/DiagnosticReports/ViewerDUO*.ips 2>/dev/null | head -2); do head -c 6000 "$R"; echo; done
 
