@@ -24,6 +24,9 @@ struct TurningHand {
     static let reach: CGFloat = 0.45
     /// Seconds the hand takes to leave once it has let go, and when it is waved away.
     static let leaving = 0.36, waved = 0.14
+    /// The page's view ends a little short of the screen's edges. Where an edge is no further away than this, in
+    /// points, the hand is seen as far as that edge: an arm must not end in the air just above it.
+    static let beyond: CGFloat = 72
 
     private let layout: BookLayout
     private let flip: CGFloat

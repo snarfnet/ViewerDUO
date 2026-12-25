@@ -101,6 +101,8 @@ final class HandView: UIView {
     /// From below: the shadows, the forearm, the hand; each as it is on the paper and as it is lifted.
     private let shadows = [CALayer(), CALayer()], arms = [CALayer(), CALayer()], hands = [CALayer(), CALayer()]
     private var shown: (left: Bool, dim: Bool)?
+    /// How far beyond the page's view the hand is seen: to the left, below and to the right.
+    private var reach = UIEdgeInsets.zero
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -130,6 +132,19 @@ final class HandView: UIView {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    /// The page's view stops a little short of the screen: there is a margin around it, and room is kept free at the
+    /// foot. A hand cut off there would end in the air; it is seen as far as the edge of the screen where that is
+    /// near. Where something else lies beyond the page, the lower half of a folded telephone for one, it ends with
+    /// the view.
+    private func stretch() {
+        guard let page = superview, let window else { return }
+        let inWindow = page.convert(page.bounds, to: window), all = window.bounds
+        func near(_ gap: CGFloat) -> CGFloat { gap > 0.5 && gap <= TurningHand.beyond ? gap : 0 }
+        reach = UIEdgeInsets(top: 0, left: near(inWindow.minX - all.minX), bottom: near(all.maxY - inWindow.maxY), right: near(all.maxX - inWindow.maxX))
+        let wanted = page.bounds.inset(by: UIEdgeInsets(top: 0, left: -reach.left, bottom: -reach.bottom, right: -reach.right))
+        if frame != wanted { frame = wanted }
+    }
+
     /// Puts the hand where it is now, or takes it away.
     func show(_ pose: HandPose?) {
         guard let pose else {
@@ -155,7 +170,10 @@ final class HandView: UIView {
                 shadows[i].contents = (pose.left ? art.shadowLeft : art.shadowRight)[i]
             }
         }
-        if isHidden { isHidden = false }
+        if isHidden {
+            stretch()
+            isHidden = false
+        }
         alpha = pose.opacity
         // Mirrored first, then turned the way the arm lies.
         var turned = CGAffineTransform(rotationAngle: pose.angle)
@@ -163,7 +181,8 @@ final class HandView: UIView {
         for (layers, size) in [(shadows, HandArt.shadowSize), (arms, HandArt.armSize), (hands, HandArt.size)] {
             for l in layers {
                 l.bounds = CGRect(x: 0, y: 0, width: size.width * pose.scale, height: size.height * pose.scale)
-                l.position = pose.tip
+                // The view begins further to the left than the page's does.
+                l.position = CGPoint(x: pose.tip.x + reach.left, y: pose.tip.y)
                 l.setAffineTransform(turned)
             }
         }

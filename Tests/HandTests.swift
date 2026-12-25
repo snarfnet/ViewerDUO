@@ -91,8 +91,10 @@ func testHand() {
                     for i in 0...16 {
                         let u = (HandEnd.from + (HandEnd.to - HandEnd.from) * CGFloat(i) / 16) * pose.scale * side, v = HandEnd.below * pose.scale
                         let x = pose.tip.x + u * cos(pose.angle) - v * sin(pose.angle), y = pose.tip.y + u * sin(pose.angle) + v * cos(pose.angle)
-                        if x > 0, x < size.width, y > 0, y < size.height {
-                            let inside = Double(min(min(x, size.width - x), min(y, size.height - y)))
+                        // The hand is seen a little beyond the view, as far as the edges of the screen.
+                        let more = TurningHand.beyond
+                        if x > -more, x < size.width + more, y > 0, y < size.height + more {
+                            let inside = Double(min(min(x + more, size.width + more - x), min(y, size.height + more - y)))
                             if inside > seen { seen = inside; worst = "at \(time), \(Int(x)) \(Int(y))" }
                         }
                     }
