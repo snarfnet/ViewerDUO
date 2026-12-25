@@ -13,12 +13,18 @@ final class FlowTests: XCTestCase {
 
     private let guide = "Viewer DUO の使い方", story = "注文の多い料理店"
 
+    /// The pace of pages that turn themselves begins where a new reader finds it, whatever an earlier test chose; so
+    /// does the shelf, with covers and not backs, should a try have ended while the books stood the other way.
+    private let usual = ["-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP", "-readerGuideShown", "YES", "-autoTurnSeconds", "20", "-turningHand", "YES",
+                         "-spines", "NO"]
+    /// A simulator always has a keyboard with keys attached, and the page of a book listens for one that is. The tests
+    /// are to see the app as it is on a telephone held in the hand, so they say that there is none: all but the one
+    /// about such keyboards (the app hears this word only in builds made for these tests).
+    private let noKeyboard = ["-keyboardAttached", "NO"]
+
     override func setUpWithError() throws {
         continueAfterFailure = false
-        // The pace of pages that turn themselves begins where a new reader finds it, whatever an earlier test chose;
-        // so does the shelf, with covers and not backs, should a try have ended while the books stood the other way.
-        app.launchArguments = ["-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP", "-readerGuideShown", "YES", "-autoTurnSeconds", "20", "-turningHand", "YES",
-                               "-spines", "NO"]
+        app.launchArguments = usual + noKeyboard
         app.launch()
     }
 
@@ -192,30 +198,6 @@ final class FlowTests: XCTestCase {
         keyboardNoted = true
         print("KEYBOARD that nothing asked for, \(here); \(keyboardHolder())")
         snap("keyboard")
-    }
-
-    /// Opens a menu that hangs from a button, writes down whether a keyboard stands on the screen with it, and sends
-    /// the menu away by choosing what is chosen already. Nothing is asked of it: it is here to find out where the
-    /// keyboard comes from that comes up with the reader's menu on these machines. Is it the reader's, or does every
-    /// such menu bring one?
-    private func menuAndKeyboard(_ label: String, shows other: String, chosen: String, _ here: String) {
-        let opener = button(label)
-        guard opener.waitForExistence(timeout: 6) else { return print("MENU \(here): no button “\(label)”") }
-        let before = app.keyboards.firstMatch.exists
-        opener.tap()
-        guard button(other).waitForExistence(timeout: 6) else { return print("MENU \(here): it did not open") }
-        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
-        let shown = app.keyboards.firstMatch.exists
-        print("MENU \(here): a keyboard before it opened: \(before ? "yes" : "no"); with it open: \(shown ? "yes" : "no")\(shown ? "; " + keyboardHolder() : "")")
-        snap("menu_and_keyboard")
-        for _ in 0..<2 where button(other).exists {
-            let line = button(chosen)
-            if line.exists { line.tap() }
-            let until = Date().addingTimeInterval(4)
-            while button(other).exists, Date() < until { RunLoop.current.run(until: Date().addingTimeInterval(0.3)) }
-        }
-        RunLoop.current.run(until: Date().addingTimeInterval(1))
-        print("MENU \(here): a keyboard after it went: \(app.keyboards.firstMatch.exists ? "yes" : "no")\(button(other).exists ? "; the menu is still open" : "")")
     }
 
     /// What holds the keyboard, in a few words: for the log, when keys did not arrive where they were sent.
@@ -618,71 +600,69 @@ final class FlowTests: XCTestCase {
         close()
     }
 
-    /// Not yet a test of the app: it finds out, on the machines these run on, what the keyboard of the screen has to
-    /// do with the reader's menu. It comes up with that menu there and not with the shelf's, and from outside nothing
-    /// says why. So the app is asked to write down who is asked to hold the keys and from where the keyboard is
-    /// called (KeyboardProbe, in builds for these tests only), and the menu is opened with the page listening for
-    /// keys as it does, and with the page told not to. It is also seen whether keys struck on a keyboard with keys
-    /// reach the page here at all: after the menus, since a key struck may change what these machines take to be
-    /// attached. Whatever is seen is written down; nothing is held against the app.
+    /// A keyboard with keys. The page listens for one only while one is attached, and then its keys turn the pages.
     ///
-    /// Named to come last among the tests it runs with, for the same reason.
-    func testWhereTheKeyboardComesFrom() {
-        let usual = app.launchArguments
-        func begin(_ how: String, _ more: [String]) {
-            app.terminate()
-            app.launchArguments = usual + ["-keyboardProbe", "YES", "-probeTag", how.replacingOccurrences(of: " ", with: "_")] + more
-            app.launch()
-            open(guide)
-        }
-        func menu(_ how: String, _ picture: String) {
-            showControls()
-            let before = app.keyboards.firstMatch.exists
-            tap("表示と設定")
-            let settings = exactly("設定")
-            guard settings.waitForExistence(timeout: 6) else { return print("MENU \(how): it did not open") }
-            RunLoop.current.run(until: Date().addingTimeInterval(1.5))
-            let shown = app.keyboards.firstMatch.exists
-            print("MENU \(how): a keyboard before it opened: \(before ? "yes" : "no"); with it open: \(shown ? "yes" : "no")\(shown ? "; " + keyboardHolder() : "")")
-            snap(picture)
-            // The menu goes with a tap beside it: at the very top, where nothing of the reader waits for a finger.
-            for x in [0.5, 0.3] where settings.exists {
-                app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.02)).tap()
-                let until = Date().addingTimeInterval(4)
-                while settings.exists, Date() < until { RunLoop.current.run(until: Date().addingTimeInterval(0.3)) }
-            }
-            RunLoop.current.run(until: Date().addingTimeInterval(1))
-            let left = app.keyboards.firstMatch.exists
-            print("MENU \(how): a keyboard after it went: \(left ? "yes" : "no")\(settings.exists ? "; the menu is still open" : "")")
-            if left { snap("keyboard_left") }
-        }
-        func keys(_ how: String) {
-            var from = place().page
-            for (key, called) in [(XCUIKeyboardKey.space.rawValue, "the long key"), (XCUIKeyboardKey.rightArrow.rawValue, "the arrow to the right")] {
-                // Should these machines not let a key be struck where no field waits for one, that is not the app's.
-                let lenient = XCTExpectedFailure.Options()
-                lenient.isStrict = false
-                XCTExpectFailure("a key struck with no field to take it", options: lenient) {
-                    app.typeKey(key, modifierFlags: [])
-                }
-                let until = Date().addingTimeInterval(6)
-                while place().page == from, Date() < until { RunLoop.current.run(until: Date().addingTimeInterval(0.3)) }
-                let now = place().page
-                print("KEYS \(how): \(called) \(now == from ? "turned nothing" : "turned the page from \(from) to \(now)")")
-                from = now
-            }
-        }
-        begin("the page listening for keys", [])
-        menu("with the page listening for keys", "menu_listening")
-        begin("the page not listening", ["-pageDoesNotListen", "YES"])
-        menu("with the page not listening", "menu_not_listening")
-        keys("with the page not listening")
-        begin("the page listening for keys again", [])
-        keys("with the page listening for keys")
-        menu("with the page listening for keys, after keys were struck", "menu_after_keys")
-        // The app as whatever comes next expects it: started the usual way.
+    /// The page used to hold the keys always. With that, a menu that opened over the reader brought the keyboard of
+    /// the screen up with it, over the menu's lower end and the controls: when a menu comes, iOS 26 shows the keyboard
+    /// again for whatever holds the keys, even for a page that takes no letters. (Found by having the app write down
+    /// who held the keys and from where the keyboard was called: with the page told not to listen, the menu came
+    /// alone.) On a telephone held in the hand nothing holds the keys now.
+    ///
+    /// A simulator always has a keyboard attached, so every other test says that there is none; here the app is
+    /// also started without that word. Keys are struck last, and the test is named to come last among those it runs
+    /// with: once a key was struck, these machines keep the keyboard of the screen away whatever asks for it, and a
+    /// menu that brought one would no longer be seen to.
+    func testWithAKeyboard() {
+        // As on a telephone held in the hand: the menu comes, and nothing with it.
+        open(guide)
+        showControls()
+        tap("表示と設定")
+        let settings = exactly("設定")
+        XCTAssertTrue(settings.waitForExistence(timeout: 6), "no settings in the menu")
+        // A keyboard takes its time to come up.
+        RunLoop.current.run(until: Date().addingTimeInterval(2.5))
+        snap("menu")
+        XCTAssertFalse(app.keyboards.firstMatch.exists, "the keyboard of the screen came up with the reader's menu")
+
+        // With a keyboard attached, which is what these machines say of themselves.
         app.terminate()
         app.launchArguments = usual
+        app.launch()
+        open(guide)
+        let began = place().page
+        // The page hears of the keyboard a moment after the book is opened, and a key struck before that is struck
+        // at nothing: so the long key is struck until a page turns.
+        for _ in 0..<8 where place().page == began {
+            app.typeKey(XCUIKeyboardKey.space.rawValue, modifierFlags: [])
+            let until = Date().addingTimeInterval(4)
+            while place().page == began, Date() < until { RunLoop.current.run(until: Date().addingTimeInterval(0.3)) }
+        }
+        XCTAssertGreaterThan(place().page, began, "the long key of a keyboard turned no page")
+        // Whatever was struck has been taken once the page stays the same for a while.
+        var from = place().page
+        while true {
+            RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+            let now = place().page
+            if now == from { break }
+            from = now
+        }
+        // The guide is read from the left: the arrow to the right goes on, the one to the left goes back.
+        app.typeKey(XCUIKeyboardKey.rightArrow.rawValue, modifierFlags: [])
+        wait("the arrow to the right to turn a page") { place().page == from + 1 }
+        app.typeKey(XCUIKeyboardKey.leftArrow.rawValue, modifierFlags: [])
+        wait("the arrow to the left to turn it back") { place().page == from }
+        snap("turned_by_keys")
+
+        // The menu once more, for the log and not held against the app: with keys struck, nothing comes with it here.
+        showControls()
+        tap("表示と設定")
+        if settings.waitForExistence(timeout: 6) {
+            RunLoop.current.run(until: Date().addingTimeInterval(2.5))
+            print("MENU with a keyboard attached and keys struck: the keyboard of the screen with it: \(app.keyboards.firstMatch.exists ? "yes" : "no")")
+            snap("menu_with_a_keyboard")
+        }
+        // Nothing is left open, and what comes next starts the app its own way.
+        app.terminate()
     }
 
     /// Pages that turn themselves, at a pace the reader sets.
@@ -895,10 +875,6 @@ final class FlowTests: XCTestCase {
         hold(story, for: "お気に入りを解除")
         takeTheStarOff()
         snap("star_off")
-
-        // Last, so that whatever it brings up lies over nothing that is still to be done: no book was opened in this
-        // test, and no page is there to listen for keys.
-        menuAndKeyboard("並べ替え", shows: "タイトル順", chosen: "最近開いた順", "of the order, at the shelf, with no book opened")
     }
 
     /// Backs instead of covers: the first tap turns a book round, the second one opens it.

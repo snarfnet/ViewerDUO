@@ -28,7 +28,7 @@ jobs:
           - part: reading
             tests: testTurning testWithoutTheHand testTurnsByItself testWritingInTheBook testLookAndSearch testVerticalBook testLandscape testAudit
           - part: shelf
-            tests: testShelf testSpines testCover testFromTheIcon testClassics testTwoBooksTurnTogether testWhereTheKeyboardComesFrom
+            tests: testShelf testSpines testCover testFromTheIcon testClassics testTwoBooksTurnTogether testWithAKeyboard
     steps:
       - uses: actions/checkout@v4
       - run: sudo xcode-select -s /Applications/Xcode_26.6.app

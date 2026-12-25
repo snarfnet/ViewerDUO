@@ -1,6 +1,7 @@
 import SwiftUI
 import MetalKit
 import UIKit
+import GameController
 
 /// SwiftUI wrapper around the Metal page-curl surface.
 struct PageCurlView: UIViewRepresentable {
@@ -311,37 +312,56 @@ final class CurlMTKView: MTKView {
 
     override var canBecomeFirstResponder: Bool { true }
 
+    private var watchingForKeyboards = false
+
     override func didMoveToWindow() {
         super.didMoveToWindow()
+        if window != nil, !watchingForKeyboards {
+            watchingForKeyboards = true
+            let center = NotificationCenter.default
+            center.addObserver(self, selector: #selector(keyboardsChanged(_:)), name: .GCKeyboardDidConnect, object: nil)
+            center.addObserver(self, selector: #selector(keyboardsChanged(_:)), name: .GCKeyboardDidDisconnect, object: nil)
+        }
         takeKeyboardFocusIfFree()
     }
 
-    /// Becomes first responder unless a sheet is up (its text field must keep the keyboard).
-    ///
-    /// Whether or not a keyboard with keys is attached. On the simulators of CI the keyboard of the screen comes up
-    /// with the reader's menu; holding this place only while a keyboard is attached (asked of GameController) was
-    /// tried against that and changed nothing there, so the page listens as it does in the app that is in use.
-    func takeKeyboardFocusIfFree() {
+    /// Whether a keyboard with keys is attached, as GameController tells it.
+    private var keysAreAttached: Bool {
         #if DEBUG
-        // For the test that finds out where that keyboard comes from: does it come when the page does not listen?
-        if KeyboardProbe.pageDoesNotListen { return }
+        // A simulator always has one. A test that wants the page as it is on a telephone held in the hand says so.
+        if UserDefaults.standard.object(forKey: "keyboardAttached") != nil { return UserDefaults.standard.bool(forKey: "keyboardAttached") }
         #endif
-        guard window != nil, !isFirstResponder else { return }
+        return GCKeyboard.coalesced != nil
+    }
+
+    /// Becomes first responder unless a sheet is up (its text field must keep the keyboard), and only while a keyboard
+    /// with keys is attached: without one there is nothing to listen for.
+    ///
+    /// The page used to hold this place always. Then a menu that opened over the reader brought the keyboard of the
+    /// screen up with it, over the menu's lower end and the controls: when a menu comes, iOS 26 shows the keyboard
+    /// again for whatever holds the keys, and gives one to a page that takes no letters all the same. With nothing
+    /// holding the keys the menu comes alone; and where keys of a keyboard are in use, the system keeps the keyboard
+    /// of the screen away by itself (both seen in the tests that tap through the app: testWithAKeyboard).
+    func takeKeyboardFocusIfFree() {
+        guard window != nil, !isFirstResponder, keysAreAttached else { return }
         DispatchQueue.main.async { [weak self] in
-            guard let self, let window = self.window, !self.isFirstResponder,
+            guard let self, let window = self.window, !self.isFirstResponder, self.keysAreAttached,
                   window.rootViewController?.presentedViewController == nil else { return }
             self.becomeFirstResponder()
         }
     }
 
-    #if DEBUG
-    @discardableResult
-    override func resignFirstResponder() -> Bool {
-        let done = super.resignFirstResponder()
-        KeyboardProbe.letGo(done)
-        return done
+    /// A keyboard was attached or taken away while the book lay open.
+    @objc private func keyboardsChanged(_ note: Notification) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            if self.keysAreAttached {
+                self.takeKeyboardFocusIfFree()
+            } else if self.isFirstResponder {
+                self.resignFirstResponder()
+            }
+        }
     }
-    #endif
 
     override var keyCommands: [UIKeyCommand]? {
         let left = UIKeyCommand(title: rightToLeft ? L10n.nextPage : L10n.previousPage, action: #selector(keyLeft),
