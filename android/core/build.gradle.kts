@@ -24,4 +24,8 @@ dependencies {
 tasks.test {
     useJUnitPlatform()
     testLogging { events("failed"); showStandardStreams = true }
+    // The sample books and the table of rare characters are the iPhone app's own files.
+    val resources = layout.projectDirectory.dir("../../ViewerDUO/Resources")
+    inputs.dir(resources).withPropertyName("resources")
+    systemProperty("viewerduo.resources", resources.asFile.canonicalPath)
 }
