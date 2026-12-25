@@ -26,6 +26,8 @@ data class Choices(
     val stack: Boolean = true,
     /** Seconds a page stays when the book turns its own pages. */
     val autoSeconds: Int = AutoPace.STANDARD,
+    /** The buttons for the volume turn the pages while a book is open. */
+    val volumeKeys: Boolean = false,
 ) {
     /** How this book is to look: the choices, and what the book itself says about its direction. */
     fun look(book: Book?): Look = Look(
@@ -43,6 +45,7 @@ class Prefs(context: Context) {
             store.getFloat("fontSize", 17f).toDouble().coerceIn(SIZES), store.getFloat("lineSpacing", 1.7f).toDouble().coerceIn(SPACINGS),
             store.getFloat("margin", 1f).toDouble().coerceIn(MARGINS), store.getBoolean("vertical", false), store.getBoolean("hand", true),
             store.getBoolean("stack", true), AutoPace.clamped(store.getInt("autoSeconds", AutoPace.STANDARD)),
+            store.getBoolean("volumeKeys", false),
         ),
     )
         private set
@@ -55,6 +58,7 @@ class Prefs(context: Context) {
             .putString("paper", c.paper.id).putString("desk", c.desk.id)
             .putFloat("fontSize", c.fontSize.toFloat()).putFloat("lineSpacing", c.lineSpacing.toFloat()).putFloat("margin", c.margin.toFloat())
             .putBoolean("vertical", c.vertical).putBoolean("hand", c.hand).putBoolean("stack", c.stack).putInt("autoSeconds", c.autoSeconds)
+            .putBoolean("volumeKeys", c.volumeKeys)
             .apply()
     }
 

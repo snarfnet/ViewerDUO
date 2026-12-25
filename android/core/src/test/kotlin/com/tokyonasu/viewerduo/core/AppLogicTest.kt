@@ -204,4 +204,82 @@ class AppLogicTest {
         assertEquals(Paper.CREAM, Paper.of("nothing"))
         assertEquals(Desk.LEATHER, Desk.of("leather"))
     }
+
+    @Test
+    fun `The book looked at more closely`() {
+        val view = Size(400.0, 800.0)
+        fun near(a: Double, b: Double) = kotlin.math.abs(a - b) < 1e-9
+        fun inside(c: CloseUp) = c.zoom >= 1.0 && c.zoom <= CloseUp.MOST &&
+            c.shift.x <= 1e-9 && c.shift.x >= view.width * (1 - c.zoom) - 1e-9 && c.shift.y <= 1e-9 && c.shift.y >= view.height * (1 - c.zoom) - 1e-9
+
+        // As it lies there, every point is where it is.
+        assertEquals(CloseUp.None, CloseUp().within(view))
+        assertEquals(Point(120.0, 300.0), CloseUp.None.under(Point(120.0, 300.0)))
+        assertTrue(!CloseUp.None.isClose)
+
+        // Two fingers spread in the middle: what was under them stays under them.
+        val middle = Point(200.0, 400.0)
+        val twice = CloseUp.None.pinched(middle, middle, 2.0, view)
+        assertTrue(twice.isClose && near(twice.zoom, 2.0))
+        assertTrue(near(twice.under(middle).x, 200.0) && near(twice.under(middle).y, 400.0))
+        // The fingers wander while they spread: the point goes with them.
+        val held = twice.under(Point(180.0, 380.0))
+        val on = twice.pinched(Point(180.0, 380.0), Point(210.0, 420.0), 1.2, view)
+        assertTrue(near(on.under(Point(210.0, 420.0)).x, held.x) && near(on.under(Point(210.0, 420.0)).y, held.y))
+
+        // Spread in a corner: the corner of the desk stays in the corner of the screen, nothing from beyond comes in.
+        val corner = CloseUp.None.pinched(Point(0.0, 0.0), Point(60.0, 80.0), 3.0, view)
+        assertEquals(Point(0.0, 0.0), corner.shift)
+        assertTrue(inside(corner))
+
+        // Pushed: as far as there is something to see, and no farther.
+        val pushed = twice.moved(Point(-5000.0, 5000.0), view)
+        assertTrue(near(pushed.shift.x, -400.0) && near(pushed.shift.y, 0.0))
+        assertTrue(inside(pushed))
+
+        // Never closer than the closest, never farther than the whole page; brought together, it lies as before.
+        assertTrue(near(twice.pinched(middle, middle, 100.0, view).zoom, CloseUp.MOST))
+        assertEquals(CloseUp.None, twice.pinched(middle, middle, 0.01, view))
+        assertEquals(CloseUp.None, twice.scaled(1.0, Point(33.0, 700.0), view))
+        assertEquals(CloseUp.None, CloseUp(0.5, Point(40.0, 40.0)).within(view))
+
+        // Two quick taps: that place of the page stays under the finger.
+        val place = Point(310.0, 150.0)
+        val tapped = CloseUp.None.scaled(CloseUp.TWO_TAPS, place, view)
+        assertTrue(near(tapped.zoom, CloseUp.TWO_TAPS) && near(tapped.under(place).x, 310.0) && near(tapped.under(place).y, 150.0))
+
+        // On the way from one to the other: begins here, ends there, and stays within the desk between.
+        assertEquals(tapped, tapped.toward(CloseUp.None, 0.0))
+        assertEquals(CloseUp.None, tapped.toward(CloseUp.None, 1.0))
+        for (i in 0..10) assertTrue(inside(tapped.toward(CloseUp.None, i / 10.0)) && inside(CloseUp.None.toward(corner, i / 10.0)))
+
+        // Whatever a reader does, in whatever order: within the desk.
+        var seed = 20261225L
+        fun dice(): Double {
+            seed = (seed * 6364136223846793005L + 1442695040888963407L)
+            return ((seed ushr 11) and 0xFFFFF).toDouble() / 0xFFFFF
+        }
+        var c = CloseUp.None
+        repeat(4000) {
+            val a = Point(dice() * view.width, dice() * view.height)
+            val b = Point(dice() * view.width, dice() * view.height)
+            c = when ((dice() * 4).toInt()) {
+                0 -> c.pinched(a, b, 0.4 + dice() * 2.2, view)
+                1 -> c.moved(Point((dice() - 0.5) * 900, (dice() - 0.5) * 900), view)
+                2 -> c.scaled(0.5 + dice() * 6, a, view)
+                else -> c.toward(CloseUp.None.scaled(1 + dice() * 4, b, view), dice())
+            }
+            assertTrue(inside(c), "$c")
+        }
+
+        // A page seen at twice its size is printed with twice the dots, as far as the device takes such pictures.
+        val page = Size(380.0, 540.0)
+        assertEquals(2.6, CloseUp.sharpness(2.6, 1.0, page, 4096.0, 8e6))
+        assertEquals(5.2, CloseUp.sharpness(2.6, 2.0, page, 4096.0, 8e6))
+        val most = CloseUp.sharpness(2.6, 5.0, page, 4096.0, 8e6)
+        assertTrue(most < 13.0 && most > 5.2 && page.width * most * page.height * most <= 8e6 + 1 && page.height * most <= 4096.0 + 1e-6)
+        assertTrue(page.height * CloseUp.sharpness(2.6, 5.0, page, 2048.0, 8e6) <= 2048.0 + 1e-6)
+        // A device that takes only small pictures prints no page smaller for a closer look than it does anyway.
+        assertEquals(2.6, CloseUp.sharpness(2.6, 3.0, page, 1024.0, 8e6))
+    }
 }

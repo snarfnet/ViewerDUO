@@ -4,6 +4,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -33,6 +34,12 @@ class MainActivity : ComponentActivity() {
     /** A file another app has handed over, until it is on the shelf. */
     private var incoming by mutableStateOf<Uri?>(null)
 
+    /** The open book's use for keys nothing on the screen wanted: true if it took the key. Null while no book is open. */
+    private var bookKeys: ((Int, KeyEvent) -> Boolean)? = null
+
+    /** Keys the book took when they were pressed: it takes their release as well, so that the system makes nothing of it. */
+    private val taken = HashSet<Int>()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
         super.onCreate(savedInstanceState)
@@ -54,8 +61,24 @@ class MainActivity : ComponentActivity() {
             App(
                 library = library, prefs = prefs, resumed = resumed, hingeX = fold?.x, hingeGap = fold?.gap ?: 0.0, demo = demo,
                 incoming = incoming, onIncomingTaken = { incoming = null }, showBars = ::showBars, lightDesk = ::lightDesk,
+                keys = { bookKeys = it },
             )
         }
+    }
+
+    // Keys come here when nothing on the screen had a use for them: arrows and the like turn the pages, and so do the
+    // buttons for the volume if the reader chose that.
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (bookKeys?.invoke(keyCode, event) == true) {
+            taken.add(keyCode)
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (taken.remove(keyCode)) return true
+        return super.onKeyUp(keyCode, event)
     }
 
     override fun onNewIntent(intent: Intent) {

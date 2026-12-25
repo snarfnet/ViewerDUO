@@ -1,5 +1,6 @@
 package com.tokyonasu.viewerduo.ui
 
+import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -33,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,7 +74,7 @@ private enum class Panel { NONE, CONTENTS, LOOK, AUTO }
 @Composable
 fun ReaderScreen(
     book: Book, library: Library, prefs: Prefs, resumed: Boolean, hingeX: Double?, hingeGap: Double, demo: Demo?, showBars: (Boolean) -> Unit,
-    onClose: () -> Unit,
+    keys: (((Int, KeyEvent) -> Boolean)?) -> Unit, onClose: () -> Unit,
 ) {
     val choices = prefs.choices
     val desk = choices.desk
@@ -85,13 +87,16 @@ fun ReaderScreen(
     var view by remember { mutableStateOf<CurlView?>(null) }
     var page by remember { mutableIntStateOf(0) }
     var count by remember { mutableIntStateOf(0) }
-    var chrome by remember { mutableStateOf(demo == null || demo.shot == "auto" || demo.shot == "look" || demo.shot == "controls") }
+    var chrome by remember { mutableStateOf(demo == null || demo.shot == "auto" || demo.shot == "look" || demo.shot == "controls" || demo.shot == "zoom") }
     var panel by remember { mutableStateOf(if (demo?.shot == "auto") Panel.AUTO else if (demo?.shot == "look") Panel.LOOK else Panel.NONE) }
     var turning by remember { mutableStateOf(demo?.shot == "running") }
     var paused by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
     var scrub by remember { mutableStateOf<Float?>(null) }
     var staged by remember { mutableStateOf(false) }
+    // How many times its size the page is looked at, and whether that has just changed.
+    var zoom by remember { mutableDoubleStateOf(1.0) }
+    var zoomSeen by remember { mutableStateOf(false) }
 
     // The file is read away from the main thread; a long text takes a moment. A reader who has left before it was
     // read leaves nobody to close it: whichever comes later, the reading or the leaving, closes it then.
@@ -146,6 +151,36 @@ fun ReaderScreen(
     // A page that is to turn by itself must not find the screen gone dark.
     LaunchedEffect(turning, paused, view) { view?.keepScreenOn = turning && !paused }
 
+    // How close the reader has come is said for a moment whenever it changes, and stays while the controls are out.
+    LaunchedEffect(zoom) {
+        if (zoom > 1.0) {
+            zoomSeen = true
+            delay(1800)
+        }
+        zoomSeen = false
+    }
+
+    // A keyboard's keys are the page's while no sheet lies over it: the first arrow pressed turns a page already.
+    LaunchedEffect(view, panel == Panel.NONE) { if (panel == Panel.NONE) view?.requestFocus() }
+
+    // Keys nothing on the screen wanted: the arrows turn the pages, the keys for larger and smaller look closer, and
+    // the buttons for the volume turn the pages if the reader chose that.
+    DisposableEffect(view, choices.volumeKeys, panel == Panel.NONE) {
+        val v = view
+        if (v != null && panel == Panel.NONE) {
+            keys { code, event ->
+                when (code) {
+                    KeyEvent.KEYCODE_VOLUME_DOWN -> choices.volumeKeys && run { v.turn(1); true }
+                    KeyEvent.KEYCODE_VOLUME_UP -> choices.volumeKeys && run { v.turn(-1); true }
+                    else -> v.key(code, event.isCtrlPressed)
+                }
+            }
+        } else {
+            keys(null)
+        }
+        onDispose { keys(null) }
+    }
+
     // For pictures of the app: the page as it should be seen, once the book has been set.
     LaunchedEffect(count, view) {
         val v = view
@@ -156,6 +191,7 @@ fun ReaderScreen(
             when (demo.shot) {
                 "curl" -> v.holdHalfTurned()
                 "hand" -> v.holdHandTurning()
+                "zoom" -> v.holdCloseUp(2.4, 0.42, 0.3)
             }
         }
     }
@@ -166,7 +202,8 @@ fun ReaderScreen(
     DisposableEffect(Unit) { onDispose { showBars(true) } }
 
     // The page says which one it is, for a reader who listens and for the tests that walk through the app.
-    val pageWords = L10n.t("本のページ", "Book page") + " ${page + 1} / $count"
+    val pageWords = L10n.t("本のページ", "Book page") + " ${page + 1} / $count" +
+        if (zoom > 1.0) L10n.t("、${times(zoom)}倍に拡大", ", enlarged ${times(zoom)} times") else ""
     Box(Modifier.fillMaxSize()) {
         AndroidView(
             factory = { context ->
@@ -183,6 +220,7 @@ fun ReaderScreen(
                     v.onTap = { if (panel != Panel.NONE) panel = Panel.NONE else chrome = !chrome }
                     v.onTurnBegan = { chrome = false }
                     v.onBlocked = { way -> notice = if (way > 0) L10n.t("最後のページです", "This is the last page") else L10n.t("最初のページです", "This is the first page") }
+                    v.onZoom = { zoom = it }
                     view = v
                 }
             },
@@ -224,6 +262,15 @@ fun ReaderScreen(
         ) {
             AnimatedVisibility(notice != null, enter = fadeIn(), exit = fadeOut()) {
                 Pill(desk) { Label(notice ?: "", desk, 13, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) }
+            }
+            // Looked at closely: how close, and the way back to the whole page.
+            AnimatedVisibility(zoom > 1.0 && (chrome || zoomSeen), enter = fadeIn(), exit = fadeOut()) {
+                Pill(desk) {
+                    Gap(width = 12.dp)
+                    GlyphIcon(Glyph.LENS, desk.inkColor.copy(alpha = 0.9f), 17.dp)
+                    Label("×${times(zoom)}", desk, 13, weight = FontWeight.Medium, modifier = Modifier.padding(start = 7.dp, end = 4.dp))
+                    GlyphButton(desk, L10n.t("ページ全体に戻す", "Back to the whole page"), Glyph.CLOSE, size = 38.dp, filled = false) { view?.wholePage() }
+                }
             }
             // While the book turns its own pages a small sign stays, also when everything else is put away.
             AnimatedVisibility(turning, enter = fadeIn(), exit = fadeOut()) {
@@ -295,6 +342,9 @@ fun ReaderScreen(
         }
     }
 }
+
+/** How many times its size, with one place after the point where there is one: 2, 2.5. */
+private fun times(zoom: Double): String = if (zoom == Math.rint(zoom)) zoom.toInt().toString() else ((zoom * 10).roundToInt() / 10.0).toString()
 
 /**
  * Pages that turn themselves. The reader says how long a page stays: a few usual times to tap, and any other by the
@@ -391,6 +441,11 @@ private fun LookPanel(desk: Desk, prefs: Prefs, book: Book, library: Library) {
             c.hand,
         ) { on -> prefs.change { it.copy(hand = on) } }
         Toggle(desk, L10n.t("ページの厚み", "Thickness of the book"), null, c.stack) { on -> prefs.change { it.copy(stack = on) } }
+        Toggle(
+            desk, L10n.t("音量ボタンでめくる", "Volume buttons turn pages"),
+            L10n.t("本を開いている間、音量を下げるボタンで次のページへ、上げるボタンで前のページへ進みます。", "While a book is open, volume down goes to the next page and volume up to the one before."),
+            c.volumeKeys,
+        ) { on -> prefs.change { it.copy(volumeKeys = on) } }
     }
     Group(desk, L10n.t("机", "Desk")) { Row(Modifier.horizontalScroll(rememberScrollState())) { DeskChoice(desk, prefs) } }
 }

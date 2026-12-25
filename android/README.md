@@ -10,6 +10,9 @@ iPhone 版と同じ紙めくり・同じ組版で動く Android 版です。
 
 - 本棚（布装の表紙、続きから読む、ファイルの追加：TXT・PDF・画像の ZIP/CBZ）
 - 紙めくり（ドラッグ・はじく・端をタップ）。端をタップすると手があらわれてめくる
+- 拡大：二本の指で広げると本そのものが大きくなり（5 倍まで）、指一本で動かせる。PDF・漫画はダブルタップでも。拡大中の
+  ページは細かく刷り直すので文字がくっきりする
+- キーボード（矢印・Page Up/Down・スペース、Ctrl と＋－０で拡大）、マウスのホイール、設定でオンにすれば音量ボタンでもめくれる
 - 自動めくり：1ページにかける時間を 2 秒〜10 分で自由に。手つき／手だけ消す、を同じパネルで選べる
 - 縦書き・ふりがな・傍点・縦中横、紙の色、文字の大きさ、行間、余白、机
 - 横長の画面・折りたたみ端末では見開き（折り目が本の背になる）
@@ -21,7 +24,7 @@ iPhone 版と同じ紙めくり・同じ組版で動く Android 版です。
 
 | Folder | What |
 |---|---|
-| `core/` | Pure Kotlin, nothing of Android: the paper (`CurlEngine`), the hand (`TurningHand`), the sheets to draw (`Scene`), reading texts (`TextMarkup`, `BookText`), the typesetter (`Typesetter`), the list of books (`Shelf`), words in two languages (`L10n`). Tested on any machine. |
+| `core/` | Pure Kotlin, nothing of Android: the paper (`CurlEngine`), the hand (`TurningHand`), the sheets to draw (`Scene`), a closer look (`CloseUp`), reading texts (`TextMarkup`, `BookText`), the typesetter (`Typesetter`), the list of books (`Shelf`), words in two languages (`L10n`). Tested on any machine. |
 | `app/` | The app: OpenGL ES 3 drawing (`gl/`), printing pages and reading files (`book/`), what is kept (`data/`), the screens in Compose (`ui/`). |
 | `scripts/` | What CI runs in the emulator: pictures of every screen and a walk through the app. |
 
@@ -54,10 +57,13 @@ builds the app, keeps the APK as the artifact **ViewerDUO-android-debug**, takes
 through the app as a reader would (`scripts/walk.py`). The walk has three parts:
 
 - `start`: the app from cold, twelve times, three of them on a new reader's telephone;
-- `reading`: pages turned by a tap and by a finger drawn across them (from either half of the page), the time a page
-  stays, pages that turn themselves with and without the hand, place and choices kept after the app was closed;
-- `files`: books handed over by another app (a text in Shift_JIS, a PDF, pictures in a CBZ, pictures in a ZIP whose
-  names are in Shift_JIS), one of them taken down from the shelf again, and a file that is no book.
+- `reading`: pages turned by a tap and by a finger drawn across them (from either half of the page), a closer look at
+  the page and back, a keyboard's keys, the buttons for the volume, the time a page stays, pages that turn themselves
+  with and without the hand, place and choices kept after the app was closed, and the book still open after the
+  system has put the app away;
+- `files`: books handed over by another app (a text in Shift_JIS, a PDF, the same PDF a second time, pictures in a
+  CBZ, pictures in a ZIP whose names are in Shift_JIS), one of them taken down from the shelf again, and a file that
+  is no book.
 
 `scripts/ci_emulator.sh` runs all of it. No emulator is used for long: on the CI machines one has gone away without a
 word in the middle of a walk, several times, always more than six minutes after it was started. So every part begins

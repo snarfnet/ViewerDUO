@@ -40,7 +40,7 @@ private val READABLE = arrayOf(
 @Composable
 fun App(
     library: Library, prefs: Prefs, resumed: Boolean, hingeX: Double?, hingeGap: Double, demo: Demo?, incoming: Uri?, onIncomingTaken: () -> Unit,
-    showBars: (Boolean) -> Unit, lightDesk: (Boolean) -> Unit,
+    showBars: (Boolean) -> Unit, lightDesk: (Boolean) -> Unit, keys: (((Int, android.view.KeyEvent) -> Boolean)?) -> Unit,
 ) {
     // The book that lies open, by its name on the shelf. Kept when the system puts the app away to make room: a
     // reader who comes back finds the book open, not the shelf.
@@ -103,7 +103,7 @@ fun App(
         } else {
             ReaderScreen(
                 book = book, library = library, prefs = prefs, resumed = resumed, hingeX = hingeX, hingeGap = hingeGap,
-                demo = demo?.takeIf { "sample-" + it.book == book.id }, showBars = showBars, onClose = { openId = null },
+                demo = demo?.takeIf { "sample-" + it.book == book.id }, showBars = showBars, keys = keys, onClose = { openId = null },
             )
         }
     }

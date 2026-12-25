@@ -6,9 +6,11 @@ Viewer DUO brings the feel of turning real paper to the screen. Each page is wor
 
 Start by resting a finger on the right edge of the page and pulling slowly to the left. The paper lifts and the back shows through. Let go early and it falls back; past the middle it turns over. A quick flick turns it as well.
 
-When you are in a hurry, tap the edge. A hand comes and turns the page for you. Tap again and again to leaf on. A tap on the left edge goes back. With a keyboard, the arrow keys turn pages too.
+When you are in a hurry, tap the edge. A hand comes and turns the page for you. Tap again and again to leaf on. A tap on the left edge goes back. With a keyboard, the arrow keys turn pages too, and so do the volume buttons once you switch that on behind the letter button.
 
 Tap the middle of the page to show or hide the controls. As soon as you turn a page they step aside by themselves.
+
+To look at something small, spread two fingers on the page. The book itself comes closer, and one finger moves it about. Pinch it back, or tap twice quickly, to see the whole page again. In a PDF or a comic two quick taps bring the page closer as well.
 
 Chapter 2 Pages that turn themselves
 

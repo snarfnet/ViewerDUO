@@ -252,6 +252,16 @@ def opened(at_least=1, seconds=25):
         time.sleep(0.7)
 
 
+def described():
+    """What the open page says of itself to those who cannot see it; nothing if no book is open."""
+    node = find(screen(), starts="本のページ")
+    return node["content-desc"] if node else ""
+
+
+def key(name):
+    adb("shell", "input", "keyevent", name)
+
+
 def wait_for_page(wanted, seconds):
     until = time.time() + seconds
     now = page()
@@ -640,6 +650,83 @@ def memory(when):
     print(f"      what the app holds {when}: " + " | ".join(kept)[:420], flush=True)
 
 
+def closer_look(w, h, at):
+    """The page looked at closely. Here with the keys for larger and smaller; two fingers spread on the glass do the
+    same. And what a finger does to a page that is enlarged."""
+    key("KEYCODE_ZOOM_IN")
+    time.sleep(1.5)
+    words = described()
+    check("拡大" in words, "the key for larger brings the page closer", words)
+    snap("walk_1_closer")
+    draw(w, h, 0.78, 0.3)
+    time.sleep(1.5)
+    words = described()
+    check(f" {at} / " in words and "拡大" in words, "enlarged, a finger pushes the page about and does not turn it", words)
+    snap("walk_1_closer_pushed")
+    # The way back stands beside the number that says how close the page is, once the controls are out.
+    tap(w // 2, int(h * 0.42))
+    time.sleep(1.5)
+    if tap_on("the button back to the whole page", wait=1.5, desc="ページ全体に戻す"):
+        words = described()
+        check(words != "" and "拡大" not in words, "its button shows the whole page again", words)
+    key("KEYCODE_ZOOM_IN")
+    key("KEYCODE_ZOOM_IN")
+    time.sleep(1.5)
+    words = described()
+    check("拡大" in words, "closer twice", words)
+    key("KEYCODE_ZOOM_OUT")
+    key("KEYCODE_ZOOM_OUT")
+    time.sleep(1.5)
+    words = described()
+    check(words != "" and "拡大" not in words, "and the key for smaller, twice, shows the whole page", words)
+    draw(w, h, 0.78, 0.3)
+    check(wait_for_page(at + 1, 6) == at + 1, "at its own size a finger turns the page again")
+    draw(w, h, 0.22, 0.7)
+    check(wait_for_page(at, 6) == at, "and back")
+
+
+def keyboard(at):
+    """With a keyboard: the key for a page down, and the arrow that points where the page before lies."""
+    key("KEYCODE_PAGE_DOWN")
+    now = wait_for_page(at + 1, 5)
+    check(now == at + 1, "the key for a page down turns to the next page, at its first press", f"page {now}")
+    if now == at:
+        key("KEYCODE_PAGE_DOWN")
+        check(wait_for_page(at + 1, 5) == at + 1, "at least at its second press")
+    key("KEYCODE_DPAD_LEFT")
+    check(wait_for_page(at, 5) == at, "and the arrow to the left turns back")
+
+
+def volume_buttons(w, h, at):
+    """The buttons for the volume turn the pages, for a reader who chose that, and only then."""
+    key("KEYCODE_VOLUME_DOWN")
+    # The telephone shows how loud it is now; that goes away by itself.
+    time.sleep(4.5)
+    check(page() == at, "the buttons for the volume are the telephone's own until the reader says otherwise", f"page {page()}")
+    if find(screen(), desc="表示と設定") is None:
+        tap(w // 2, int(h * 0.42))
+        time.sleep(1.2)
+    if not tap_on("the button for the look of the page", desc="表示と設定"):
+        return
+    # The switch stands further down than the sheet shows at first.
+    for attempt in range(5):
+        if find(screen(), text="音量ボタンでめくる") is not None:
+            break
+        adb("shell", "input", "swipe", str(int(w * 0.12)), str(int(h * 0.86)), str(int(w * 0.12)), str(int(h * 0.5)), "400")
+        time.sleep(1.2)
+    if not tap_on("the words beside the switch for the volume buttons", text="音量ボタンでめくる"):
+        return
+    chosen = switch(screen(), "音量ボタンでめくる")
+    check(chosen is not None and chosen.get("checked") == "true", "a tap on the words switches it on", said(chosen))
+    snap("walk_2_volume_buttons")
+    key("4")
+    time.sleep(1.2)
+    key("KEYCODE_VOLUME_DOWN")
+    check(wait_for_page(at + 1, 6) == at + 1, "chosen, the button for less volume turns to the next page")
+    key("KEYCODE_VOLUME_UP")
+    check(wait_for_page(at, 6) == at, "and the one for more turns back")
+
+
 def open_auto_panel(w, h):
     """The controls, then the sheet where pages are set going."""
     if find(screen(), desc="自動でめくる") is None:
@@ -678,6 +765,10 @@ def reading(w, h):
     check(wait_for_page(3, 6) == 3, "a swipe to the left that begins on the left half turns to page 3 as well")
     draw(w, h, 0.58, 0.92)
     check(wait_for_page(2, 6) == 2, "and one to the right that begins on the right half turns back")
+
+    closer_look(w, h, 2)
+    keyboard(2)
+    volume_buttons(w, h, 2)
 
     # The time a page stays: any length, by the second.
     if not open_auto_panel(w, h):

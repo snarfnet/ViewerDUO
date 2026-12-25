@@ -93,7 +93,7 @@ val Desk.glass: Color
 val Desk.sheet: Color get() = glass.copy(alpha = 1f)
 
 /** The small pictures on buttons. Drawn here rather than borrowed, so that they are all of one hand. */
-enum class Glyph { BACK, LIST, TIMER, PLUS, MINUS, PLAY, PAUSE, STOP, CLOSE, TRASH, INFO }
+enum class Glyph { BACK, LIST, TIMER, PLUS, MINUS, PLAY, PAUSE, STOP, CLOSE, TRASH, INFO, LENS }
 
 private fun DrawScope.glyph(g: Glyph, color: Color) {
     val s = size.minDimension / 24f
@@ -139,6 +139,12 @@ private fun DrawScope.glyph(g: Glyph, color: Color) {
             drawCircle(color, 8.2f * s, Offset(12f * s, 12f * s), style = Stroke(pen))
             line(12f, 11f, 12f, 16.4f)
             drawCircle(color, 1.25f * s, Offset(12f * s, 7.8f * s))
+        }
+        Glyph.LENS -> {
+            drawCircle(color, 6.2f * s, Offset(10.4f * s, 10.4f * s), style = Stroke(pen))
+            line(15f, 15f, 19.8f, 19.8f)
+            line(7.8f, 10.4f, 13f, 10.4f)
+            line(10.4f, 7.8f, 10.4f, 13f)
         }
     }
 }

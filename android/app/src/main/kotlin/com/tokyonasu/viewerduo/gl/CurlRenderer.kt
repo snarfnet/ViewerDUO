@@ -30,6 +30,10 @@ class Frame(
     val hand: HandPose?,
     /** The paper is dark: the hand is veiled and its shadow faint. */
     val dim: Boolean,
+    /** Looked at more closely: a point p of the view is drawn at p * [zoom] + ([shiftX], [shiftY]). */
+    val zoom: Double = 1.0,
+    val shiftX: Double = 0.0,
+    val shiftY: Double = 0.0,
 )
 
 /**
@@ -90,6 +94,11 @@ class CurlRenderer(private val onContext: () -> Unit) : GLSurfaceView.Renderer {
     private val hand = IntArray(HAND_PICTURES)
     private var pixelWidth = 1
     private var pixelHeight = 1
+
+    /** The largest picture this device's graphics chip takes, along one side. */
+    @Volatile
+    var largestPicture = 2048
+        private set
 
     // MARK: Pictures, taken in on the drawing thread
 
@@ -179,6 +188,9 @@ class CurlRenderer(private val onContext: () -> Unit) : GLSurfaceView.Renderer {
         GLES30.glDisable(GLES30.GL_CULL_FACE)
         GLES30.glDepthFunc(GLES30.GL_LESS)
         GLES30.glClearDepthf(1f)
+        val most = IntArray(1)
+        GLES30.glGetIntegerv(GLES30.GL_MAX_TEXTURE_SIZE, most, 0)
+        if (most[0] >= 2048) largestPicture = most[0]
         onContext()
     }
 
@@ -194,14 +206,17 @@ class CurlRenderer(private val onContext: () -> Unit) : GLSurfaceView.Renderer {
         GLES30.glClearColor(0.24f, 0.15f, 0.10f, 1f)
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
         if (f == null || f.width < 1 || f.height < 1) return
-        val sx = (2 / f.width).toFloat()
-        val sy = (-2 / f.height).toFloat()
+        // From points of the view to the screen's own measure, and nearer by as much as the reader looks closer.
+        val sx = (2 * f.zoom / f.width).toFloat()
+        val sy = (-2 * f.zoom / f.height).toFloat()
+        val tx = (2 * f.shiftX / f.width - 1).toFloat()
+        val ty = (1 - 2 * f.shiftY / f.height).toFloat()
 
         // The desk.
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
         GLES30.glDisable(GLES30.GL_BLEND)
         GLES30.glUseProgram(spriteProgram)
-        GLES30.glUniform4f(sprite.getValue("uViewTransform"), sx, sy, -1f, 1f)
+        GLES30.glUniform4f(sprite.getValue("uViewTransform"), sx, sy, tx, ty)
         GLES30.glUniform1i(sprite.getValue("uTex"), 0)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         if (desk != 0) {
@@ -222,7 +237,7 @@ class CurlRenderer(private val onContext: () -> Unit) : GLSurfaceView.Renderer {
             GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, gridIndices)
             val ox = scene.origin.x
             val oy = scene.origin.y
-            GLES30.glUniform4f(page.getValue("uViewTransform"), sx, sy, (2 * ox / f.width - 1).toFloat(), (1 - 2 * oy / f.height).toFloat())
+            GLES30.glUniform4f(page.getValue("uViewTransform"), sx, sy, tx + (ox * sx).toFloat(), ty + (oy * sy).toFloat())
             GLES30.glUniform4f(page.getValue("uPaperTint"), f.paper.r.toFloat(), f.paper.g.toFloat(), f.paper.b.toFloat(), 1f)
             GLES30.glUniform2f(page.getValue("uAxisPoint"), scene.axisPoint.x.toFloat(), scene.axisPoint.y.toFloat())
             GLES30.glUniform2f(page.getValue("uAxisNormal"), scene.axisNormal.x.toFloat(), scene.axisNormal.y.toFloat())
@@ -240,7 +255,7 @@ class CurlRenderer(private val onContext: () -> Unit) : GLSurfaceView.Renderer {
         val pose = f.hand
         if (pose != null && hand.all { it != 0 }) {
             GLES30.glUseProgram(spriteProgram)
-            GLES30.glUniform4f(sprite.getValue("uViewTransform"), sx, sy, -1f, 1f)
+            GLES30.glUniform4f(sprite.getValue("uViewTransform"), sx, sy, tx, ty)
             GLES30.glEnable(GLES30.GL_BLEND)
             GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)
             drawHand(pose, f.dim)
