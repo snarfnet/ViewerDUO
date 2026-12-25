@@ -241,12 +241,16 @@ enum TextMarkup {
         /// Notes about where a line stands. False for a note about something else.
         func setting(_ note: String) -> Bool {
             let numbers = Self.numbers(in: note)
+            // A block opens only where its note stands at the head of a line. The legend at the top of a file shows
+            // such a note as an example, behind "（例）": taken at its word, it set the first pages of the book in.
+            let atHead = clean.length == 0 || clean.character(at: clean.length - 1) == 10
             if note.hasPrefix("ここで") {
                 if note.contains("字下げ終わり") { closeIndent() } else if note.contains("字上げ終わり") || note.contains("地付き終わり") { closeEnd() } else { return false }
                 return true
             }
             if note.contains("字下げ") {
                 if note.hasPrefix("ここから") {
+                    guard atHead else { return true }
                     closeIndent()
                     guard let n = numbers.first else { return true }
                     openIndent = note.hasPrefix("ここから改行天付き") ? (clean.length, 0, n) : (clean.length, n, note.contains("折り返して") ? numbers.dropFirst().first ?? n : n)
@@ -258,6 +262,7 @@ enum TextMarkup {
             if note.contains("地付き") || note.contains("字上げ") {
                 let up = note.contains("字上げ") ? numbers.first ?? 0 : 0
                 if note.hasPrefix("ここから") {
+                    guard atHead else { return true }
                     closeEnd()
                     openEnd = (clean.length, up)
                 } else {

@@ -28,4 +28,5 @@ tasks.test {
     val resources = layout.projectDirectory.dir("../../ViewerDUO/Resources")
     inputs.dir(resources).withPropertyName("resources")
     systemProperty("viewerduo.resources", resources.asFile.canonicalPath)
+    systemProperty("java.awt.headless", "true")
 }

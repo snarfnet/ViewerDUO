@@ -127,6 +127,10 @@ func testAozora() {
     let at = (pages.plain as NSString).range(of: "い").location
     equal(pages.rich.attribute(.duoIndent, at: at, effectiveRange: nil) as? Int, 204)
 
+    // The legend of a file shows a note as an example; the book below it is not set in for that.
+    let shown = TextMarkup.parse("題\n（例）［＃ここから４字下げ、横書き］\n-----\n\n　本文の一行目\n［＃ここから３字下げ］\n札\n［＃ここで字下げ終わり］\n")
+    equal(shown.indents.map { "\($0.first) " + (shown.text as NSString).substring(with: $0.range).trimmingCharacters(in: .newlines) }, ["3 札"], "an example is no instruction")
+
     let v = TextMarkup.upright("いろ／＼、しみ／″＼と")
     equal(v.text, "いろ\u{3033}\u{3035}、しみ\u{3034}\u{3035}\u{200B}と")
 }

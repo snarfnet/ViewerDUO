@@ -266,12 +266,16 @@ object TextMarkup {
         /** Notes about where a line stands. False for a note about something else. */
         fun setting(note: String): Boolean {
             val numbers = numbers(note)
+            // A block opens only where its note stands at the head of a line: the legend of a file shows such a note
+            // as an example, behind "（例）".
+            val atHead = clean.isEmpty() || clean[clean.length - 1] == '\n'
             if (note.startsWith("ここで")) {
                 if (note.contains("字下げ終わり")) closeIndent() else if (note.contains("字上げ終わり") || note.contains("地付き終わり")) closeEnd() else return false
                 return true
             }
             if (note.contains("字下げ")) {
                 if (note.startsWith("ここから")) {
+                    if (!atHead) return true
                     closeIndent()
                     val n = numbers.firstOrNull() ?: return true
                     openIndent = if (note.startsWith("ここから改行天付き")) {
@@ -287,6 +291,7 @@ object TextMarkup {
             if (note.contains("地付き") || note.contains("字上げ")) {
                 val up = if (note.contains("字上げ")) numbers.firstOrNull() ?: 0 else 0
                 if (note.startsWith("ここから")) {
+                    if (!atHead) return true
                     closeEnd()
                     openEnd = Pair(clean.length, up)
                 } else {
