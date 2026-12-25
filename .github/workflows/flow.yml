@@ -6,7 +6,8 @@ on:
   workflow_dispatch:
   push:
     branches: ['dev/**']
-    paths-ignore: ['**.md']
+    # The Android app is built by its own workflow; what is pushed for it neither starts this one nor stops a run of it.
+    paths-ignore: ['**.md', 'android/**', '.github/workflows/android.yml']
 
 permissions:
   contents: read
