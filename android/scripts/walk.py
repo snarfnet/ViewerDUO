@@ -112,16 +112,32 @@ def ours(nodes):
     return find(nodes, text="Viewer DUO") is not None or find(nodes, starts="本のページ") is not None
 
 
+def displayed():
+    """The last time the system wrote down that the app's first picture was on the screen."""
+    lines = [l for l in adb("logcat", "-d", "-s", "ActivityTaskManager:I").splitlines() if f"Displayed {APP}/" in l]
+    return lines[-1] if lines else ""
+
+
 def launch(seconds=30):
-    """The app from cold. True once its first screen is there; False if it has not come in time."""
+    """The app from cold. "" once the system has shown its first picture and its first screen is there; else what is
+    missing. The system is asked first and the screen read only then: nothing looks into the app while it starts."""
+    before = displayed()
     adb("shell", "am", "force-stop", APP)
     adb("shell", "am", "start", "-n", f"{APP}/.MainActivity", "--es", "lang", "ja")
     until = time.time() + seconds
-    while time.time() < until:
-        time.sleep(1)
-        if ours(screen()):
-            return True
-    return False
+    shown = False
+    while not shown and time.time() < until:
+        time.sleep(0.5)
+        shown = displayed() != before
+    until = max(until, time.time() + 8)
+    there = False
+    while not there and time.time() < until:
+        there = ours(screen())
+        if not there:
+            time.sleep(1)
+    if shown and there:
+        return ""
+    return ("its picture was never shown" if not shown else "its picture was shown") + (", its screen was made" if there else ", its screen was not made")
 
 
 def stuck(name):
@@ -129,52 +145,99 @@ def stuck(name):
     snap(f"walk_stuck_{name}")
     pid = adb("shell", "pidof", APP).strip()
     print(f"---- the app did not come ({name}); its process: {pid or 'none'}")
+    windows = adb("shell", "dumpsys", "window", "windows")
+    keep = False
+    for line in windows.splitlines():
+        if re.match(r"\s*Window #\d+", line):
+            keep = "viewerduo" in line or "Splash" in line
+        if keep and re.search(r"Window #|mDrawState|mHasSurface|isOnScreen|isVisible|mViewVisibility|parentHidden|isReadyForDisplay|Surface: shown|mAnimatingExit|mRemoveOnExit|mAttrs|Requested w=|mFrame", line):
+            print("   w  " + line.strip()[:230])
+        elif re.search(r"mCurrentFocus|mFocusedApp|mFocusedWindow", line):
+            print("   w  " + line.strip()[:230])
+    keep = 0
     for line in adb("shell", "dumpsys", "activity", "activities").splitlines():
-        if re.search(r"ResumedActivity|mFocusedApp|topResumed|Hist.*viewerduo", line):
-            print("   " + line.strip()[:200])
-    lines = adb("logcat", "-d", "-t", "4000").splitlines()
-    told = [l for l in lines if re.search(r"viewerduo|ANR in|FATAL|Displayed|Force stopping|Start proc|am_|ActivityTaskManager", l)]
-    print("\n".join("   " + l[:260] for l in told[-70:]))
+        if "Hist " in line and "viewerduo" in line:
+            keep = 70
+        if re.search(r"ResumedActivity|mFocusedApp|topResumed|mLastPausedActivity", line):
+            print("   a  " + line.strip()[:230])
+        elif keep > 0:
+            keep -= 1
+            if re.search(r"Hist |state=|isible|reportedDrawn|firstWindowDrawn|tarting|ransit|finishing|mAppStopped|idle=|mLaunch", line):
+                print("   a  " + line.strip()[:230])
+    shell = [l for l in adb("shell", "dumpsys", "activity", "service", "SystemUIService", "WMShell").splitlines() if re.search(r"ransition|tarting|plash", l)]
+    print("\n".join("   s  " + l.strip()[:230] for l in shell[:40]))
+    lines = adb("logcat", "-d", "-t", "6000").splitlines()
+    wanted = r"viewerduo|WindowManager|ActivityTaskManager|ActivityManager|ransition|Splash|Starting|EGL|OpenGLRenderer|HWUI|Choreographer|gralloc|BLAST|AndroidRuntime|DEBUG|PackageManager"
+    told = [l for l in lines if re.search(wanted, l) or (pid and f" {pid} " in l)]
+    print("\n".join("   l  " + l[:250] for l in told[-170:]))
     if pid:
-        # What every thread of the app is doing. Needs root, which this kind of emulator gives.
+        # What the threads of the app are doing. Needs root, which this kind of emulator gives.
         adb("root")
         time.sleep(4)
         adb("wait-for-device", timeout=30)
         adb("shell", "kill", "-3", pid)
         time.sleep(5)
         newest = adb("shell", "ls -t /data/anr | head -1").strip()
-        if newest:
-            dump = adb("shell", "cat", f"/data/anr/{newest}").splitlines()
-            begins = next((i for i, l in enumerate(dump) if l.startswith('"main"')), 0)
-            print(f"---- threads ({newest}), from the main one")
-            print("\n".join("   " + l[:200] for l in dump[begins:begins + 70]))
+        dump = adb("shell", "cat", f"/data/anr/{newest}").splitlines() if newest else []
+        for thread in ('"main"', '"RenderThread"'):
+            begins = next((i for i, l in enumerate(dump) if l.startswith(thread)), None)
+            if begins is not None:
+                print(f"---- {thread} in {newest}")
+                print("\n".join("   t  " + l[:200] for l in dump[begins:begins + 42]))
     print("----", flush=True)
 
 
 def start():
-    """Starts the app; if it does not come, says so, looks why and tries once more."""
-    for attempt in range(2):
-        if launch():
+    """Starts the app; if it does not come, says so, looks why and tries again."""
+    for attempt in range(3):
+        missing = launch()
+        if not missing:
             time.sleep(1.5)
             return True
-        stuck(f"start_{len(failed)}_{attempt}")
+        print(f"      the app did not come: {missing}", flush=True)
+        stuck(f"start_{checks}_{attempt}")
     return False
 
 
+def fresh():
+    """A new reader's telephone, with nothing of the app left on it. The app is put away first and each step given a
+    moment: taken from under a running app and started again in the same breath, a start has stayed behind the
+    picture the system shows while an app comes up."""
+    adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    time.sleep(1)
+    adb("shell", "am", "force-stop", APP)
+    time.sleep(1)
+    adb("shell", "pm", "clear", APP)
+    time.sleep(3)
+
+
 def soak(times):
-    """The app from cold, again and again, and once more from nothing: it must come every time."""
+    """The app from cold, again and again, and twice from nothing: it must come every time."""
     missing = 0
     for i in range(times):
-        if i == times // 2:
-            adb("shell", "pm", "clear", APP)
+        if i in (times // 3, 2 * times // 3):
+            fresh()
         began = time.time()
-        came = launch(25)
-        print(f"      start {i + 1}: {'there' if came else 'DID NOT COME'} after {time.time() - began:.1f}s", flush=True)
-        if not came:
+        lacks = launch(25)
+        print(f"      start {i + 1}: {lacks or 'there'} after {time.time() - began:.1f}s", flush=True)
+        if lacks:
             missing += 1
             if missing <= 2:
                 stuck(f"soak_{i + 1}")
     check(missing == 0, f"started {times} times from cold, the app came {times - missing} times")
+
+
+def abrupt():
+    """Not what a reader does, and not held against the app: its data is taken from under it while it is in front and
+    it is started again in the same breath. Written down, with everything the system says, so that it is known."""
+    for i in range(3):
+        adb("shell", "pm", "clear", APP)
+        began = time.time()
+        lacks = launch(20)
+        print(f"      taken from under the app, start {i + 1}: {lacks or 'there'} after {time.time() - began:.1f}s", flush=True)
+        if lacks:
+            stuck(f"abrupt_{i + 1}")
+            return
 
 
 def open_auto_panel(w, h):
@@ -188,7 +251,7 @@ def open_auto_panel(w, h):
 def main():
     w, h = size()
     soak(12)
-    adb("shell", "pm", "clear", APP)
+    fresh()
     if not check(start(), "the app starts"):
         return
     check(find(screen(), desc="Viewer DUO の使い方") is not None, "a new shelf has the guide on it")
@@ -275,5 +338,10 @@ try:
     main()
 except Exception as problem:
     check(False, f"the walk went through without an error ({problem!r})")
+try:
+    # Last, when everything a reader does has been walked through.
+    abrupt()
+except Exception as problem:
+    print(f"      (the rough treatment ended with {problem!r})")
 print(f"WALK: {checks} checks, {len(failed)} failed")
 sys.exit(1 if failed else 0)

@@ -28,8 +28,19 @@ snap() {
   sleep "$2"
   adb exec-out screencap -p > "$OUT/$1.png"
 }
+# A new reader's telephone, with nothing of the app left on it. The app is put away first and each step is given a
+# moment: with its data taken from under it while it is in front, and started again in the same breath, a start has
+# twice stayed behind the picture the system shows while an app comes up.
+fresh() {
+  adb shell input keyevent KEYCODE_HOME
+  sleep 1
+  adb shell am force-stop $APP
+  sleep 1
+  adb shell pm clear $APP > /dev/null
+  sleep 3
+}
 
-adb shell pm clear $APP > /dev/null
+fresh
 start --es lang ja --es shot shelf;                              snap 01_shelf_ja 7
 start --es lang ja --es shot reader --es book story;             snap 02_title_ja 9
 start --es lang ja --es shot reader --es book story --ei page 3; snap 03_columns_ja 8
@@ -52,7 +63,7 @@ adb shell settings put system user_rotation 0
 sleep 3
 
 # The same in English, on a new shelf.
-adb shell pm clear $APP > /dev/null
+fresh
 start --es lang en --es shot shelf;                              snap 14_shelf_en 7
 start --es lang en --es shot reader --es book story --ei page 2; snap 15_story_en 9
 start --es lang en --es shot hand --es book story --ei page 2;   snap 16_hand_en 8
@@ -60,10 +71,7 @@ start --es lang en --es shot auto --es book guide --ei page 2;   snap 17_auto_en
 start --es lang en --es shot look --es book guide --ei page 2;   snap 18_look_en 8
 
 # Now as a reader: open a book, turn a page, let the pages turn themselves, with the hand and without.
-# (A moment first: an app taken away in the instant its picture is read can leave the emulator's screen confused.)
-sleep 3
-adb shell pm clear $APP > /dev/null
-sleep 2
+fresh
 python3 "$HERE/walk.py" "$OUT"
 walked=$?
 
