@@ -40,7 +40,7 @@ for TRY in 1 2; do
   xcrun simctl uninstall "$DEVICE" com.tokyonasu.ViewerDUO > /dev/null 2>&1 || true
 done
 echo "tested after $SECONDS s"
-grep -E "error:|Test Case|^AUDIT|^STUCK|^SLOW|^ISSUE|^NOT FETCHED|^NO MENU|^LEFT BEHIND|^TYPED|^KEYBOARD|Executed [0-9]" flow.log | grep -v "/SourcePackages/" | sort -u -s -k1,1000 | cut -c1-900 || true
+grep -E "error:|Test Case|^AUDIT|^STUCK|^SLOW|^ISSUE|^NOT FETCHED|^NO MENU|^LEFT BEHIND|^TYPED|^KEYBOARD|^MENU|Executed [0-9]" flow.log | grep -v "/SourcePackages/" | sort -u -s -k1,1000 | cut -c1-900 || true
 if [ "$STATUS" != 0 ]; then tail -40 flow.log | cut -c1-400; fi
 AGAIN=$(grep -E "Test Case '.*' started.*Iteration 2 of" flow.log | sed -E "s/.*Test Case '-\[[^ ]+ ([A-Za-z0-9_]+)\]'.*/\1/" | sort -u | paste -sd ' ' -)
 if [ -n "$AGAIN" ]; then echo "::warning::Failed at first and run once more: $AGAIN (what they failed with is in the log, under ISSUE and STEPS)"; fi

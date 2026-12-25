@@ -194,6 +194,30 @@ final class FlowTests: XCTestCase {
         snap("keyboard")
     }
 
+    /// Opens a menu that hangs from a button, writes down whether a keyboard stands on the screen with it, and sends
+    /// the menu away by choosing what is chosen already. Nothing is asked of it: it is here to find out where the
+    /// keyboard comes from that comes up with the reader's menu on these machines. Is it the reader's, or does every
+    /// such menu bring one?
+    private func menuAndKeyboard(_ label: String, shows other: String, chosen: String, _ here: String) {
+        let opener = button(label)
+        guard opener.waitForExistence(timeout: 6) else { return print("MENU \(here): no button “\(label)”") }
+        let before = app.keyboards.firstMatch.exists
+        opener.tap()
+        guard button(other).waitForExistence(timeout: 6) else { return print("MENU \(here): it did not open") }
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        let shown = app.keyboards.firstMatch.exists
+        print("MENU \(here): a keyboard before it opened: \(before ? "yes" : "no"); with it open: \(shown ? "yes" : "no")\(shown ? "; " + keyboardHolder() : "")")
+        snap("menu_and_keyboard")
+        for _ in 0..<2 where button(other).exists {
+            let line = button(chosen)
+            if line.exists { line.tap() }
+            let until = Date().addingTimeInterval(4)
+            while button(other).exists, Date() < until { RunLoop.current.run(until: Date().addingTimeInterval(0.3)) }
+        }
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        print("MENU \(here): a keyboard after it went: \(app.keyboards.firstMatch.exists ? "yes" : "no")\(button(other).exists ? "; the menu is still open" : "")")
+    }
+
     /// What holds the keyboard, in a few words: for the log, when keys did not arrive where they were sent.
     private func keyboardHolder() -> String {
         let holder = app.descendants(matching: .any).matching(NSPredicate(format: "hasKeyboardFocus == true")).firstMatch
@@ -804,6 +828,10 @@ final class FlowTests: XCTestCase {
         hold(story, for: "お気に入りを解除")
         takeTheStarOff()
         snap("star_off")
+
+        // Last, so that whatever it brings up lies over nothing that is still to be done: no book was opened in this
+        // test, and no page is there to listen for keys.
+        menuAndKeyboard("並べ替え", shows: "タイトル順", chosen: "最近開いた順", "of the order, at the shelf, with no book opened")
     }
 
     /// Backs instead of covers: the first tap turns a book round, the second one opens it.
