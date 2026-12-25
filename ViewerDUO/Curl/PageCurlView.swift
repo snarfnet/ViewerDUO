@@ -1,7 +1,6 @@
 import SwiftUI
 import MetalKit
 import UIKit
-import GameController
 
 /// SwiftUI wrapper around the Metal page-curl surface.
 struct PageCurlView: UIViewRepresentable {
@@ -312,41 +311,22 @@ final class CurlMTKView: MTKView {
 
     override var canBecomeFirstResponder: Bool { true }
 
-    private var watchingForKeyboards = false
-
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        if window != nil, !watchingForKeyboards {
-            watchingForKeyboards = true
-            let center = NotificationCenter.default
-            center.addObserver(self, selector: #selector(keyboardsChanged(_:)), name: .GCKeyboardDidConnect, object: nil)
-            center.addObserver(self, selector: #selector(keyboardsChanged(_:)), name: .GCKeyboardDidDisconnect, object: nil)
-        }
         takeKeyboardFocusIfFree()
     }
 
-    /// Becomes first responder unless a sheet is up (its text field must keep the keyboard), and only while a keyboard
-    /// with keys of its own is attached. Without one there is nothing to listen for; and with the page holding that
-    /// place all the same, the menu of the reader brought the keyboard of the screen up with it when it opened, which
-    /// then at times stayed over whatever the menu led to.
+    /// Becomes first responder unless a sheet is up (its text field must keep the keyboard).
+    ///
+    /// Whether or not a keyboard with keys is attached. On the simulators of CI the keyboard of the screen comes up
+    /// with the reader's menu; holding this place only while a keyboard is attached (asked of GameController) was
+    /// tried against that and changed nothing there, so the page listens as it does in the app that is in use.
     func takeKeyboardFocusIfFree() {
-        guard window != nil, !isFirstResponder, GCKeyboard.coalesced != nil else { return }
+        guard window != nil, !isFirstResponder else { return }
         DispatchQueue.main.async { [weak self] in
-            guard let self, let window = self.window, !self.isFirstResponder, GCKeyboard.coalesced != nil,
+            guard let self, let window = self.window, !self.isFirstResponder,
                   window.rootViewController?.presentedViewController == nil else { return }
             self.becomeFirstResponder()
-        }
-    }
-
-    /// A keyboard was attached or taken away while the book lay open.
-    @objc private func keyboardsChanged(_ note: Notification) {
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            if GCKeyboard.coalesced == nil {
-                if self.isFirstResponder { self.resignFirstResponder() }
-            } else {
-                self.takeKeyboardFocusIfFree()
-            }
         }
     }
 
