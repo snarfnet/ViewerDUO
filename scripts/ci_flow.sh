@@ -44,6 +44,8 @@ grep -E "error:|Test Case|^AUDIT|^STUCK|^SLOW|^ISSUE|^NOT FETCHED|^NO MENU|^LEFT
 if [ "$STATUS" != 0 ]; then tail -40 flow.log | cut -c1-400; fi
 AGAIN=$(grep -E "Test Case '.*' started.*Iteration 2 of" flow.log | sed -E "s/.*Test Case '-\[[^ ]+ ([A-Za-z0-9_]+)\]'.*/\1/" | sort -u | paste -sd ' ' -)
 if [ -n "$AGAIN" ]; then echo "::warning::Failed at first and run once more: $AGAIN (what they failed with is in the log, under ISSUE and STEPS)"; fi
+# A keyboard where nothing had asked for one is worth a word even when every test passed in the end.
+if grep -q "^KEYBOARD" flow.log; then echo "::warning::A keyboard stood on the screen where nothing had asked for one (in the log under KEYBOARD; the picture is named keyboard or not_in_the_list)"; fi
 # What a test that failed did, step by step, up to where it failed: a picture of the end does not say how it got there.
 python3 - <<'PY'
 import re

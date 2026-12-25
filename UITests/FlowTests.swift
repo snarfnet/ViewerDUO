@@ -9,6 +9,7 @@ final class FlowTests: XCTestCase {
 
     private var pictured = false
     private var issues = 0
+    private var keyboardNoted = false
 
     private let guide = "Viewer DUO の使い方", story = "注文の多い料理店"
 
@@ -149,6 +150,7 @@ final class FlowTests: XCTestCase {
         // it comes into being. (The first stretch may only raise a sheet that stood at half its height.)
         var drawn = 0
         while !element.waitForExistence(timeout: drawn == 0 ? 4 : 1.5), drawn < 12 {
+            if drawn == 0 { unasked("over the list in which the \(what) is looked for, before the list is drawn up") }
             let hold = window.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.82))
             hold.press(forDuration: 0.08, thenDragTo: hold.withOffset(CGVector(dx: 0, dy: -window.frame.height * 0.3)), withVelocity: .slow,
                        thenHoldForDuration: 0.4)
@@ -180,6 +182,16 @@ final class FlowTests: XCTestCase {
         pictured = true
         snap("out_of_reach")
         XCTFail("could not bring \(what) into reach: \(element.exists ? "\(element.frame)" : "it is gone")")
+    }
+
+    /// Says so, the first time in a test, when a keyboard stands on the screen where nothing has asked for one, and
+    /// keeps a picture of it. One has stood over the settings, held by nothing, with no field for words anywhere near,
+    /// and kept the list beneath it from being drawn up; nothing told after which step it had come.
+    private func unasked(_ here: String) {
+        guard !keyboardNoted, app.keyboards.firstMatch.exists else { return }
+        keyboardNoted = true
+        print("KEYBOARD that nothing asked for, \(here); \(keyboardHolder())")
+        snap("keyboard")
     }
 
     /// What holds the keyboard, in a few words: for the log, when keys did not arrive where they were sent.
@@ -557,9 +569,11 @@ final class FlowTests: XCTestCase {
 
         func handSwitch(_ on: Bool) {
             showControls()
+            unasked("with the controls shown, before the menu (the hand is to go \(on ? "on" : "off"))")
             tap("表示と設定")
             let settings = exactly("設定")
             XCTAssertTrue(settings.waitForExistence(timeout: 6), "no settings in the menu")
+            unasked("with the menu open (the hand is to go \(on ? "on" : "off"))")
             settings.tap()
             let hand = app.switches.matching(NSPredicate(format: "label CONTAINS %@", "手でめくる")).firstMatch
             bringIntoReach(hand, "switch for the hand in the settings")
