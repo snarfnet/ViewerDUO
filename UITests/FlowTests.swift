@@ -115,6 +115,8 @@ final class FlowTests: XCTestCase {
             drawn += 1
         }
         if !element.exists {
+            // A keyboard over the list takes the finger that should draw the list: then that is what went wrong.
+            if app.keyboards.firstMatch.exists { print("KEYBOARD over the list in which the \(what) was looked for; \(keyboardHolder())") }
             pictured = true
             snap("not_in_the_list")
         }
@@ -140,23 +142,61 @@ final class FlowTests: XCTestCase {
         XCTFail("could not bring \(what) into reach: \(element.exists ? "\(element.frame)" : "it is gone")")
     }
 
-    /// Types words into a field and looks whether they arrived. Keys struck while the keyboard is still on its way
-    /// are lost on a machine that cannot keep up, and all that is left of a word is its first letter.
+    /// What holds the keyboard, in a few words: for the log, when keys did not arrive where they were sent.
+    private func keyboardHolder() -> String {
+        let holder = app.descendants(matching: .any).matching(NSPredicate(format: "hasKeyboardFocus == true")).firstMatch
+        guard holder.exists else { return "nothing holds the keyboard" }
+        return "the keyboard is held by “\(holder.label)” (a thing of kind \(holder.elementType.rawValue)) at \(holder.frame)"
+    }
+
+    /// Whether a field for words holds the keyboard: only then do keys that are struck arrive in one.
+    private func aFieldHoldsTheKeyboard() -> Bool {
+        app.textFields.matching(NSPredicate(format: "hasKeyboardFocus == true")).firstMatch.exists
+    }
+
+    /// What is written in a field. An empty one gives the words it shows in place of any; those are not written.
+    private func written(in field: XCUIElement) -> String {
+        let value = field.value as? String ?? ""
+        return value == field.placeholderValue ? "" : value
+    }
+
+    /// Types words into a field and looks whether they arrived. On a machine that cannot keep up a tap on the field
+    /// takes ten seconds, keys struck while the keyboard is still on its way are lost, and the letters that are not
+    /// lost stand in the field long after they were struck. So nothing is struck before the field holds the keyboard,
+    /// and the letters are waited for.
     private func type(_ words: String, into field: XCUIElement) {
-        for attempt in 0..<3 {
-            field.tap()
+        let delete = XCUIKeyboardKey.delete.rawValue
+        for attempt in 0..<4 {
+            if attempt > 0 || !aFieldHoldsTheKeyboard() {
+                // Near the field's far end: the caret then stands behind whatever is written there.
+                field.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+                let until = Date().addingTimeInterval(8)
+                while !aFieldHoldsTheKeyboard(), Date() < until { RunLoop.current.run(until: Date().addingTimeInterval(0.5)) }
+            }
+            guard aFieldHoldsTheKeyboard() else {
+                print("TYPED nothing of “\(words)” at try \(attempt + 1): the field was tapped, and \(keyboardHolder())")
+                continue
+            }
             _ = app.keyboards.firstMatch.waitForExistence(timeout: 3)
             RunLoop.current.run(until: Date().addingTimeInterval(0.6 + Double(attempt)))
+            // What an earlier try left there is taken out first, letter by letter.
+            let left = written(in: field)
+            if !left.isEmpty {
+                field.typeText(String(repeating: delete, count: left.count))
+                let until = Date().addingTimeInterval(5)
+                while !written(in: field).isEmpty, Date() < until { RunLoop.current.run(until: Date().addingTimeInterval(0.5)) }
+            }
             field.typeText(words)
-            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
-            let arrived = field.value as? String ?? ""
+            var arrived = written(in: field)
+            let until = Date().addingTimeInterval(5 + 2 * Double(attempt))
+            while arrived != words, Date() < until {
+                RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+                arrived = written(in: field)
+            }
             if arrived == words { return }
-            print("TYPED “\(words)”, arrived “\(arrived)”")
-            // What did arrive is taken out again, letter by letter. (An empty field gives the words it shows
-            // instead; taking those out takes out nothing.)
-            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: arrived.count))
+            print("TYPED “\(words)” at try \(attempt + 1), arrived “\(arrived)”; \(keyboardHolder())")
         }
-        XCTFail("the words “\(words)” did not arrive in the field")
+        XCTFail("the words “\(words)” did not arrive in the field; \(keyboardHolder())")
     }
 
     /// Holds a book on the shelf until its menu is there. A machine that cannot keep up has taken a finger held
@@ -184,7 +224,10 @@ final class FlowTests: XCTestCase {
     private func showControls() {
         for _ in 0..<2 where !button("ライブラリへ戻る").isHittable {
             at(0.5, 0.86).tap()
-            RunLoop.current.run(until: Date().addingTimeInterval(1))
+            // They take their time on a machine that cannot keep up, and a second tap that came too early would
+            // send them away again.
+            let until = Date().addingTimeInterval(4)
+            while !button("ライブラリへ戻る").isHittable, Date() < until { RunLoop.current.run(until: Date().addingTimeInterval(0.5)) }
         }
         wait("the controls") { button("ライブラリへ戻る").isHittable }
     }

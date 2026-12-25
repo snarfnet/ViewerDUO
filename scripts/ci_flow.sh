@@ -22,15 +22,21 @@ echo "built after $SECONDS s"
 for TRY in 1 2; do
   STATUS=0
   rm -rf build/flow.xcresult
+  # A test that failed is run once more. The machines these run on cannot always keep up (a tap has taken ten
+  # seconds to arrive, a simulator a quarter of an hour to come to rest), and what fails then is not the app. What a
+  # test failed with at first is printed all the same, and the test is named below.
   xcodebuild test-without-building "${XCODE[@]}" -resultBundlePath build/flow.xcresult \
-    "${TESTS[@]}" -test-timeouts-enabled YES -maximum-test-execution-time-allowance 600 > flow.log 2>&1 || STATUS=$?
+    "${TESTS[@]}" -test-timeouts-enabled YES -maximum-test-execution-time-allowance 600 \
+    -retry-tests-on-failure -test-iterations 2 > flow.log 2>&1 || STATUS=$?
   # Once more only if the machine was too slow to bring the tests up at all; a test that failed has failed.
   grep -qE "never finished bootstrapping|Failed to (launch|install)" flow.log || break
   echo "the tests did not come up, try $TRY"
 done
 echo "tested after $SECONDS s"
-grep -E "error:|Test Case|^AUDIT|^STUCK|^ISSUE|^NOT FETCHED|^NO MENU|Executed [0-9]" flow.log | grep -v "/SourcePackages/" | sort -u -s -k1,1000 | cut -c1-900 || true
+grep -E "error:|Test Case|^AUDIT|^STUCK|^ISSUE|^NOT FETCHED|^NO MENU|^TYPED|^KEYBOARD|Executed [0-9]" flow.log | grep -v "/SourcePackages/" | sort -u -s -k1,1000 | cut -c1-900 || true
 if [ "$STATUS" != 0 ]; then tail -40 flow.log | cut -c1-400; fi
+AGAIN=$(grep -E "Test Case '.*' started.*Iteration 2 of" flow.log | sed -E "s/.*Test Case '-\[[^ ]+ ([A-Za-z0-9_]+)\]'.*/\1/" | sort -u | paste -sd ' ' -)
+if [ -n "$AGAIN" ]; then echo "::warning::Failed at first and run once more: $AGAIN (what they failed with is in the log, under ISSUE and STEPS)"; fi
 # What a test that failed did, step by step, up to where it failed: a picture of the end does not say how it got there.
 python3 - <<'PY'
 import re
@@ -40,8 +46,12 @@ for i, line in enumerate(lines):
     if re.search(r"Test Case '.*' started", line): began = i
     if re.search(r"Test Case '.*' failed", line) and began is not None:
         steps = [x.rstrip() for x in lines[began:i] if re.match(r"\s+t =\s", x)]
+        # Without what the machine does around every step (finding the app, waiting for it to rest, looking at the
+        # screen): of 110 lines those left three steps to be read.
+        steps = [x for x in steps if not re.search(r"Find the |Find: |Wait for \S+ to idle|Requesting snapshot|Check for interrupting|Synthesize event|"
+                                                   r"Checking existence of|existsNoRetry|Capturing element debug|Collecting debug information|Get number of matches", x)]
         print("STEPS of " + line.strip()[:160])
-        for x in steps[-110:]: print("STEPS " + x[:220])
+        for x in steps[-170:]: print("STEPS " + x[:220])
         began = None
 PY
 for R in $(ls -t ~/Library/Logs/DiagnosticReports/ViewerDUO*.ips 2>/dev/null | head -2); do head -c 6000 "$R"; echo; done
