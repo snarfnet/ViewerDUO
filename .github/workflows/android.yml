@@ -26,7 +26,7 @@ jobs:
   app:
     name: android (build, pictures, walk)
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 70
     env:
       # How every emulator of this job is started: the first by the step below, the others by the script it runs.
       EMULATOR_OPTIONS: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
@@ -84,7 +84,7 @@ jobs:
           # The hand that turns the pages is movement: it stays away where animations are switched off.
           disable-animations: false
           emulator-options: ${{ env.EMULATOR_OPTIONS }}
-          script: bash android/scripts/ci_emulator.sh
+          script: bash android/scripts/ci_emulator.sh pictures start reading files control
 
       - uses: actions/upload-artifact@v4
         if: always()

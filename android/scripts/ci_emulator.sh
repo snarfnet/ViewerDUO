@@ -4,14 +4,15 @@
 # into the log, between "IMG-BEGIN name" and "IMG-END", as the iPhone app's scripts do it. Nothing here leaves the
 # machine.
 #
-# usage: ci_emulator.sh [pictures] [start] [reading] [files]        (nothing: all four, in this order)
+# usage: ci_emulator.sh [pictures] [start] [reading] [files] [control]     (nothing: the first four, in this order)
 #
-# No emulator is used for long. On these machines one has gone away in the middle of a walk five times, without a
-# word, six to eleven minutes after it was started and never earlier. So the pictures are taken in the emulator the
+# No emulator is trusted to live. On these machines the emulator itself, with the whole telephone in it, has fallen
+# over in the middle of a walk again and again, without a word (what is known of that stands at Smoothing in
+# CurlRenderer.kt; the part 'control' is there to look into it). So the pictures are taken in the emulator the
 # workflow started, and every part of the walk begins with that one sent home and a new one started: the same
 # telephone, with the app still on it. If an emulator stops answering all the same, that says nothing about the app:
-# what it was doing is written down, and the part is done once more in a new one. A part during which that happens
-# twice is an error; so is a part in which the app does not do what it should.
+# what it was doing and what the machine kept of it are written down, and the part is done once more in a new one. A
+# part during which that happens twice is an error; so is a part in which the app does not do what it should.
 set -u
 APP=com.tokyonasu.viewerduo
 APK=android/app/build/outputs/apk/debug/app-debug.apk
@@ -31,6 +32,7 @@ born=1          # emulators so far; the first is the workflow's
 EMULATOR_SAID=  # where an emulator started here writes what it has to say (the first one writes into the log itself)
 wrong=0         # parts in which the app did not do what it should
 lost=0          # parts that could not be done because the emulator stopped answering twice
+examined=0      # emulators that fell over and were looked into
 
 telephone() { timeout 20 "$ADB" get-state 2>&1 | head -n 1; }
 emulator_runs() { pgrep -f qemu-system > /dev/null; }
@@ -90,6 +92,8 @@ watch_machine() {
   while true; do
     pid=$(pgrep -f qemu-system | head -n 1)
     if [ -n "$pid" ] && [ -r "/proc/$pid/status" ]; then
+      # Where its programs lie in its memory: needed to read what is left of it, should it fall over.
+      cp "/proc/$pid/maps" "$MAPS.new" 2> /dev/null && [ -s "$MAPS.new" ] && mv "$MAPS.new" "$MAPS"
       emulator="$(awk '/^VmRSS|^RssAnon|^RssShmem/ {printf "%s %d MB  ", $1, $2 / 1024} /^Threads/ {printf "threads %d  ", $2}' "/proc/$pid/status" 2> /dev/null)maps $(wc -l < "/proc/$pid/maps" 2> /dev/null)"
     else
       emulator="gone"
@@ -108,6 +112,7 @@ listen() {
   HOW="$(mktemp)"
   HUSH="$(mktemp -u)"
   MARK="$(mktemp)"
+  MAPS="$(mktemp)"
   adb logcat -c
   (while [ ! -e "$HUSH" ]; do "$ADB" logcat -v time >> "$SAID" 2>&1; sleep 2; done) &
   (while [ ! -e "$HUSH" ]; do "$ADB" logcat -b kernel -v time >> "$KERNEL" 2>&1; sleep 2; done) &
@@ -143,6 +148,41 @@ last_words() {
     ls -la "$left"
     case "$left" in *.dmp) python3 "$HERE/minidump.py" "$left" ;; esac
   done
+  post_mortem
+}
+
+# What the machine kept of an emulator that fell over: what struck it, where it stood then and what it was in the
+# middle of. Its memory is some gigabytes: it is looked into for the first two that fall in a run, and kept for none.
+post_mortem() {
+  local core=/var/tmp/fallen.core exe room
+  # The machine writes that memory down before it says anything about it; that takes half a minute.
+  for _ in $(seq 45); do pgrep -f systemd-coredump > /dev/null || break; sleep 2; done
+  echo "---- what the machine kept of what fell over ----"
+  sudo -n coredumpctl --no-pager -1 info 2> /dev/null | grep -vE "^ +Module " | head -n 30 | cut -c1-220
+  examined=$((examined + 1))
+  if [ $examined -le 2 ]; then
+    exe="$(sudo -n coredumpctl --no-pager -1 info 2> /dev/null | awk '$1 == "Executable:" {print $2; exit}')"
+    room=$(df -BG --output=avail /var/tmp 2> /dev/null | tail -n 1 | tr -dc 0-9)
+    command -v gdb > /dev/null || { sudo -n apt-get update -qq; sudo -n apt-get install -y -qq gdb; } > /dev/null 2>&1
+    if [ -n "$exe" ] && [ "${room:-0}" -ge 12 ] && command -v gdb > /dev/null \
+      && sudo -n timeout 300 coredumpctl --no-pager -1 dump --output="$core" > /dev/null 2>&1; then
+      sudo -n chmod a+r "$core"
+      timeout 300 gdb -q -batch -nx -iex "set debuginfod enabled off" -iex "set pagination off" -iex "set width 0" "$exe" "$core" \
+        -ex "echo ==== struck by\n" -ex "p \$_siginfo.si_signo" -ex "p \$_siginfo.si_code" -ex "p/x \$_siginfo._sifields._sigfault.si_addr" \
+        -ex "echo ==== where it stood\n" -ex "info registers rip rsp rbp rax rbx rcx rdx rsi rdi r8 r9 r12 r13 r14 r15" -ex "x/6i \$pc" \
+        -ex "echo ==== how it had come there, as the debugger sees it\n" -ex "bt 30" \
+        -ex "echo ==== its stack\n" -ex "x/160gx \$sp" 2>&1 \
+        | grep -vE "^\[New LWP|^warning: |^Reading symbols|^\(No debugging symbols|^Missing separate|^Try: |^Download failed|^\[Thread debugging|^Using host libthread" \
+        | cut -c1-230 > "$OUT/fallen-$examined.txt"
+      sed '/^==== its stack/,$d' "$OUT/fallen-$examined.txt" | head -n 90
+      echo "==== where that is, and what lies on its stack that is a place in a program"
+      python3 "$HERE/stack_places.py" "$MAPS" < "$OUT/fallen-$examined.txt" | head -n 80
+    else
+      echo "(not looked into: its program '$exe', ${room:-?} GB of room, a debugger: $(command -v gdb || echo none))"
+    fi
+    sudo -n rm -f "$core"
+  fi
+  sudo -n find /var/lib/systemd/coredump -type f -delete 2> /dev/null
 }
 
 pictures() {
@@ -199,6 +239,8 @@ take_pictures() {
     last_words
   done
   awk 'NR % 6 == 1' "$HOW"
+  echo "---- how the app says its pages were drawn ----"
+  awk '!seen[$0]++' "$SAID" | grep -E " I/ViewerDUO" | sed -E 's/^[0-9-]+ [0-9:.]+ //; s/\( *[0-9]+\)//' | sort | uniq -c | head -n 8 | cut -c1-260
   python3 "$HERE/print_shots.py" "$OUT" 0
   python3 "$HERE/print_shots.py" "$OUT" 1
   if [ "$taken" -ne 19 ]; then
@@ -250,6 +292,30 @@ walk() {
   esac
 }
 
+# A look into what the emulator falls over from (see Smoothing in CurlRenderer.kt): the books of the part 'files' once
+# more, in a new emulator, with the pages' edges smoothed as they are on a telephone. What happens is written down
+# and counts for nothing, neither for the run nor against it.
+control() {
+  local walked state
+  if ! new_emulator; then
+    echo "---- control: no emulator came ----"
+    return
+  fi
+  mkdir -p "$OUT/control"
+  listen
+  WALK_SMOOTH=on python3 "$HERE/walk.py" "$OUT/control" files
+  walked=$?
+  hush
+  state="$(telephone)"
+  awk '!seen[$0]++' "$SAID" | grep -E " (V|D|I|W|E)/ViewerDUO|E/AndroidRuntime" | sed -E 's/^[0-9-]+ //' | tail -n 30 | cut -c1-260
+  if [ $walked -eq 2 ] || [ "$state" != "device" ]; then
+    echo "---- control: with the edges smoothed the emulator fell over (the walk ended with $walked; the telephone: $state) ----"
+    last_words
+  else
+    echo "---- control: with the edges smoothed the emulator lived through the part (the walk ended with $walked) ----"
+  fi
+}
+
 adb install -r "$APK" || { echo "::error::The app could not be installed"; exit 1; }
 # The first time an app fills the screen the system explains how to leave it: not in our pictures.
 adb shell settings put secure immersive_mode_confirmations confirmed
@@ -262,6 +328,7 @@ for part in $PARTS; do
   case "$part" in
     pictures) take_pictures ;;
     start | reading | files) walk "$part" ;;
+    control) control ;;
     *) echo "::error::No such part: $part"; wrong=$((wrong + 1)) ;;
   esac
 done

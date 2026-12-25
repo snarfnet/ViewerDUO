@@ -11,11 +11,14 @@ usage: walk.py <folder for pictures> [part ...]      (no part: all of them)
 exit code 1 if anything failed; 2 if the telephone stopped answering, which says nothing about the app: the part is
 not walked then, and whoever called has to walk it again on a telephone that answers.
 """
-import re, subprocess, sys, time
+import os, re, subprocess, sys, time
 import xml.etree.ElementTree as ET
 
 APP = "com.tokyonasu.viewerduo"
 OUT = sys.argv[1] if len(sys.argv) > 1 else "."
+# What the app is told at every start: its language, and, for whoever looks into what an emulator falls over from
+# (WALK_SMOOTH=on|off), whether the pages' edges are smoothed; untold, the app decides that by the device it is on.
+EXTRAS = ["--es", "lang", "ja"] + {"on": ["--ez", "smooth", "true"], "off": ["--ez", "smooth", "false"]}.get(os.environ.get("WALK_SMOOTH", ""), [])
 PARTS = sys.argv[2:] or ["start", "reading", "files"]
 part = PARTS[0]
 failed = []
@@ -305,7 +308,7 @@ def launch(seconds=30):
     missing. The system is asked first and the screen read only then: nothing looks into the app while it starts."""
     before = displayed()
     adb("shell", "am", "force-stop", APP)
-    adb("shell", "am", "start", "-n", f"{APP}/.MainActivity", "--es", "lang", "ja")
+    adb("shell", "am", "start", "-n", f"{APP}/.MainActivity", *EXTRAS)
     until = time.time() + seconds
     shown = False
     while not shown and time.time() < until:
@@ -440,7 +443,7 @@ def hand_over(folder, name, kind):
         adb("shell", f"cat /data/local/tmp/{name} | run-as {APP} sh -c 'cat > cache/handed/{name}'")
     print(f"      handed over: {adb('shell', 'run-as', APP, 'ls', '-l', f'cache/handed/{name}').strip() or 'the file could not be laid there'}", flush=True)
     began = adb("shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", f"file:///data/data/{APP}/cache/handed/{name}", "-t", kind,
-                "-n", f"{APP}/.MainActivity", "--es", "lang", "ja")
+                "-n", f"{APP}/.MainActivity", *EXTRAS)
     print("      " + " / ".join(l.strip() for l in began.splitlines() if l.strip())[:200], flush=True)
 
 
@@ -474,7 +477,7 @@ def put_away_and_back(last):
     else:
         check(False, "the system puts the app away when asked to", f"its process is still there: {before}")
         return
-    adb("shell", "am", "start", "-n", f"{APP}/.MainActivity", "--es", "lang", "ja")
+    adb("shell", "am", "start", "-n", f"{APP}/.MainActivity", *EXTRAS)
     at, count = opened(seconds=30)
     after = adb("shell", "pidof", APP).strip()
     check(at == last and after and after != before, f"put away by the system and come back to, the book lies open at page {last}",

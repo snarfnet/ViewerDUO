@@ -22,6 +22,7 @@ import androidx.window.layout.WindowInfoTracker
 import com.tokyonasu.viewerduo.core.L10n
 import com.tokyonasu.viewerduo.data.Library
 import com.tokyonasu.viewerduo.data.Prefs
+import com.tokyonasu.viewerduo.gl.Smoothing
 import com.tokyonasu.viewerduo.ui.App
 import com.tokyonasu.viewerduo.ui.Demo
 import kotlinx.coroutines.launch
@@ -48,6 +49,8 @@ class MainActivity : ComponentActivity() {
         val library = Library(applicationContext)
         val prefs = Prefs(applicationContext)
         val demo = Demo.from(intent.getStringExtra("shot"), intent.getStringExtra("book"), intent.getIntExtra("page", -1))
+        // Whether the pages' edges are smoothed is the device's affair; whoever starts the app may say otherwise.
+        if (intent.hasExtra("smooth")) Smoothing.wanted = intent.getBooleanExtra("smooth", Smoothing.wanted)
         // A file handed over is taken once. When the system makes the app anew after putting it away, it hands the
         // same file over again: that one is on the shelf already.
         if (savedInstanceState == null && intent.action == Intent.ACTION_VIEW) incoming = intent.data
