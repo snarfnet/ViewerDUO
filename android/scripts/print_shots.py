@@ -1,10 +1,12 @@
-"""Prints a small copy of every picture in a folder into the log. usage: print_shots.py <folder>"""
+"""Prints a small copy of every picture in a folder into the log, or of those whose names begin in a given way.
+usage: print_shots.py <folder> [beginning of the names]"""
 import base64, io, os, sys
 from PIL import Image
 
 folder = sys.argv[1]
+beginning = sys.argv[2] if len(sys.argv) > 2 else ""
 for name in sorted(os.listdir(folder)):
-    if not name.endswith(".png"):
+    if not name.endswith(".png") or not name.startswith(beginning):
         continue
     try:
         picture = Image.open(os.path.join(folder, name)).convert("RGB")

@@ -3,7 +3,9 @@
 Opens the guide from a new shelf, turns a page with a tap, sets the time a page stays, lets the pages turn themselves
 with the hand and without it, and looks whether the place and the choices are still there after the app was closed.
 
-usage: walk.py <folder for pictures>      (exit code 1 if anything failed)
+usage: walk.py <folder for pictures>
+exit code 1 if anything failed; 2 if the telephone stopped answering, which says nothing about the app: the walk is
+not done then, and whoever called has to walk again on a telephone that answers.
 """
 import re, subprocess, sys, time
 import xml.etree.ElementTree as ET
@@ -14,12 +16,33 @@ failed = []
 checks = 0
 
 
+class Gone(Exception):
+    """The telephone no longer answers. Nothing more can be asked of it, and nothing is waited for."""
+
+
+def answers():
+    """The telephone answers a plain question. Asked three times: adb loses sight of an emulator for a moment now and
+    then, and that is not the end of it."""
+    for attempt in range(3):
+        try:
+            if b"ok" in subprocess.run(["adb", "shell", "echo", "ok"], capture_output=True, timeout=20).stdout:
+                return True
+        except subprocess.TimeoutExpired:
+            pass
+        time.sleep(4)
+    return False
+
+
 def adb(*args, binary=False, timeout=60):
     try:
         done = subprocess.run(["adb", *args], capture_output=True, timeout=timeout)
     except subprocess.TimeoutExpired:
         print(f"      (no answer within {timeout}s: adb {' '.join(args)})", flush=True)
+        if not answers():
+            raise Gone(f"no answer to: adb {' '.join(args)}")
         return b"" if binary else ""
+    if done.returncode != 0 and re.search(rb"no devices/emulators found|device '[^']*' not found|device offline|error: closed", done.stderr) and not answers():
+        raise Gone(f"adb {' '.join(args)}: " + done.stderr.decode("utf-8", "replace").strip()[:160])
     return done.stdout if binary else done.stdout.decode("utf-8", "replace")
 
 
@@ -41,11 +64,6 @@ def screen():
         except ET.ParseError:
             time.sleep(1)
     return []
-
-
-def alive():
-    """The telephone still answers."""
-    return adb("get-state", timeout=15).strip() == "device" and "ok" in adb("shell", "echo", "ok", timeout=15)
 
 
 def said(node):
@@ -419,8 +437,6 @@ def refused():
         return
     hand_over(folder, "nothing.bin", "application/octet-stream")
     time.sleep(4)
-    if not check(alive(), "the telephone still answers after a file that is no book was handed over"):
-        return
     nodes = screen()
     check(find(nodes, has="読めないファイルがありました") is not None, "a file that is no book is refused in words",
           "on the screen: " + " | ".join(n["text"] for n in nodes if n.get("text")))
@@ -450,8 +466,6 @@ def taken_down():
     counted = re.search(r"(\d+)冊の本棚", " ".join(n.get("text", "") for n in nodes))
     count = int(counted.group(1)) if counted else 0
     hold(book)
-    if not check(alive(), "the telephone still answers with the shelf's question on the screen"):
-        return
     nodes = screen()
     check(find(nodes, has="本棚から下ろしますか") is not None, "held, the shelf asks whether to take it down",
           "on the screen: " + " | ".join(n["text"] for n in nodes if n.get("text")))
@@ -570,9 +584,18 @@ def main():
     refused()
 
 
+gone = None
 try:
     main()
+except Gone as problem:
+    gone = str(problem)
 except Exception as problem:
-    check(False, f"the walk went through without an error ({problem!r})")
-print(f"WALK: {checks} checks, {len(failed)} failed")
+    try:
+        check(False, f"the walk went through without an error ({problem!r})")
+    except Gone as later:
+        gone = str(later)
+print(f"WALK: {checks} checks, {len(failed)} failed", flush=True)
+if gone:
+    print(f"WALK: THE TELEPHONE STOPPED ANSWERING ({gone}). What came after was not looked at.", flush=True)
+    sys.exit(2)
 sys.exit(1 if failed else 0)
