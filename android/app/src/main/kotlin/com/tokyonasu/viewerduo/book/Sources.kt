@@ -3,10 +3,12 @@ package com.tokyonasu.viewerduo.book
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.RectF
 import android.graphics.pdf.PdfRenderer
+import android.media.ExifInterface
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import com.tokyonasu.viewerduo.core.ChapterText
@@ -177,13 +179,53 @@ class PictureSource(file: File) : PageSource {
         if (size == null || size.first <= 0) 1.45 else (size.second.toDouble() / size.first).coerceIn(0.5, 2.4)
     }
 
+    /** Width and height of a picture as it stands upright. */
     private fun bounds(name: String): Pair<Int, Int>? = try {
         val o = BitmapFactory.Options()
         o.inJustDecodeBounds = true
         zip.getInputStream(zip.getEntry(name)).use { BitmapFactory.decodeStream(it, null, o) }
-        o.outWidth to o.outHeight
+        if (lies(held(name))) o.outHeight to o.outWidth else o.outWidth to o.outHeight
     } catch (e: Exception) {
         null
+    }
+
+    /**
+     * How the camera held the picture, as a photograph says of itself: a camera stores what its sensor saw, lying on
+     * its side if the telephone was held upright, and notes beside it which way is up. Whoever shows the picture
+     * has to turn it; left alone, every photograph taken upright lies on its side in the book.
+     */
+    private fun held(name: String): Int {
+        // Only photographs carry such a note; a drawn page is not read a second time to look for one.
+        if (name.substringAfterLast('.', "").lowercase() !in setOf("jpg", "jpeg", "webp")) return ExifInterface.ORIENTATION_NORMAL
+        return try {
+            zip.getInputStream(zip.getEntry(name)).use {
+                ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+            }
+        } catch (e: Exception) {
+            ExifInterface.ORIENTATION_NORMAL
+        }
+    }
+
+    /** Stored lying on its side: width and height change places when it is stood up. */
+    private fun lies(held: Int) = held == ExifInterface.ORIENTATION_ROTATE_90 || held == ExifInterface.ORIENTATION_ROTATE_270 ||
+        held == ExifInterface.ORIENTATION_TRANSPOSE || held == ExifInterface.ORIENTATION_TRANSVERSE
+
+    /** The picture stood upright; the one handed in is given back if it stands already, and is used up otherwise. */
+    private fun upright(stored: Bitmap, held: Int): Bitmap {
+        val turn = Matrix()
+        when (held) {
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> turn.setScale(-1f, 1f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> turn.setRotate(180f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> turn.setScale(1f, -1f)
+            ExifInterface.ORIENTATION_TRANSPOSE -> { turn.setRotate(90f); turn.postScale(-1f, 1f) }
+            ExifInterface.ORIENTATION_ROTATE_90 -> turn.setRotate(90f)
+            ExifInterface.ORIENTATION_TRANSVERSE -> { turn.setRotate(-90f); turn.postScale(-1f, 1f) }
+            ExifInterface.ORIENTATION_ROTATE_270 -> turn.setRotate(-90f)
+            else -> return stored
+        }
+        val standing = Bitmap.createBitmap(stored, 0, 0, stored.width, stored.height, turn, true)
+        if (standing !== stored) stored.recycle()
+        return standing
     }
 
     override fun render(page: Int, width: Int, height: Int, look: Look): Bitmap? {
@@ -195,7 +237,8 @@ class PictureSource(file: File) : PageSource {
             var sample = 1
             while (size.first / (sample * 2) >= width && size.second / (sample * 2) >= height) sample *= 2
             o.inSampleSize = sample
-            val picture = zip.getInputStream(zip.getEntry(name)).use { BitmapFactory.decodeStream(it, null, o) } ?: return null
+            val stored = zip.getInputStream(zip.getEntry(name)).use { BitmapFactory.decodeStream(it, null, o) } ?: return null
+            val picture = upright(stored, held(name))
             val smooth = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
             val out = onPaper(width, height, look, { canvas, where -> canvas.drawBitmap(picture, null, where, smooth) }, picture.width, picture.height)
             picture.recycle()

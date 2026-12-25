@@ -62,8 +62,8 @@ through the app as a reader would (`scripts/walk.py`). The walk has three parts:
   with and without the hand, place and choices kept after the app was closed, and the book still open after the
   system has put the app away;
 - `files`: books handed over by another app (a text in Shift_JIS, a PDF, the same PDF a second time, pictures in a
-  CBZ, pictures in a ZIP whose names are in Shift_JIS), one of them taken down from the shelf again, and a file that
-  is no book.
+  CBZ, pictures in a ZIP whose names are in Shift_JIS, photographs that a camera stored lying on their side or upside
+  down), one of them taken down from the shelf again, and a file that is no book.
 
 `scripts/ci_emulator.sh` runs all of it. No emulator is used for long: every part begins in a newly started emulator
 (the same telephone, the app still on it), and a part during which the emulator stops answering is walked once more:

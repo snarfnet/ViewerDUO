@@ -517,6 +517,53 @@ def put_away_and_back(last):
     snap("walk_7_back_again")
 
 
+def photograph(held):
+    """A photograph as a camera stores it: lying as the camera was held, with a note of which way is up (6: turn it
+    to the right, 3: turn it round, 8: turn it to the left). Stood upright it has a blue frame, taller than wide, and
+    a red mark in the corner at the top left."""
+    import io
+    from PIL import Image, ImageDraw
+    upright = Image.new("RGB", (800, 1200), (250, 246, 236))
+    pen = ImageDraw.Draw(upright)
+    pen.rectangle([60, 60, 740, 1140], outline=(30, 60, 220), width=14)
+    pen.rectangle([120, 120, 330, 330], fill=(220, 30, 30))
+    stored = {6: upright.rotate(90, expand=True), 3: upright.rotate(180), 8: upright.rotate(-90, expand=True)}[held]
+    note = Image.Exif()
+    note[0x0112] = held
+    kept = io.BytesIO()
+    stored.save(kept, "JPEG", quality=90, exif=note.tobytes())
+    return kept.getvalue()
+
+
+def stands():
+    """Whether the photograph on the screen stands upright, and what was seen of it. Nothing else on the screen is
+    blue or red."""
+    try:
+        import io
+        from PIL import Image
+        picture = Image.open(io.BytesIO(adb("exec-out", "screencap", "-p", binary=True))).convert("RGB")
+        small = picture.resize((picture.width // 4, picture.height // 4))
+        w = small.size[0]
+        dots = small.tobytes()
+        blue, red = [], []
+        for i in range(0, len(dots), 3):
+            r, g, b = dots[i], dots[i + 1], dots[i + 2]
+            if b > 140 and r < 110 and b - r > 80:
+                blue.append(i // 3)
+            elif r > 150 and g < 110 and b < 110:
+                red.append(i // 3)
+        if len(blue) < 40 or len(red) < 20:
+            return False, f"{len(blue)} dots of its frame and {len(red)} of its mark were found"
+        xs, ys = [n % w for n in blue], [n // w for n in blue]
+        x1, x2, y1, y2 = min(xs), max(xs), min(ys), max(ys)
+        across = (sum(n % w for n in red) / len(red) - x1) / max(1, x2 - x1)
+        down = (sum(n // w for n in red) / len(red) - y1) / max(1, y2 - y1)
+        return ((y2 - y1) > (x2 - x1) * 1.2 and across < 0.45 and down < 0.35,
+                f"its frame is {x2 - x1} wide and {y2 - y1} high, its mark at {across:.2f} across and {down:.2f} down")
+    except Exception as problem:
+        return False, f"the picture of the screen could not be read: {problem!r}"
+
+
 def handed_over(w, h):
     """Files from elsewhere: a text as Aozora Bunko offers them, a PDF, pictures in an archive, and one that is no book."""
     import io, tempfile, zipfile
@@ -562,6 +609,11 @@ def handed_over(w, h):
                 raise ValueError("a stand-in for a name is not in the archive twice")
             packed = packed.replace(stand_in, raw)
         open(f"{folder}/mukashi.zip", "wb").write(packed)
+        # Photographs straight from a camera: one taken with the telephone upright, one with it upside down, one with
+        # it turned the other way. None of them is stored the way it is to be seen.
+        with zipfile.ZipFile(f"{folder}/photographs.zip", "w") as archive:
+            for n, held in enumerate((6, 3, 8), 1):
+                archive.writestr(f"{n:03d}.jpg", photograph(held))
     except ImportError:
         comic = False
         print("      (no pictures can be made here: the archive of pictures is not tried)")
@@ -612,6 +664,22 @@ def handed_over(w, h):
         check((at, count) == (1, 4), "an archive packed on a Japanese Windows, its names in Shift_JIS, opens with its four pages", f"page {at} of {count}")
         time.sleep(1.5)
         snap("walk_11_handed_windows_archive")
+        to_the_shelf()
+
+        hand_over(folder, "photographs.zip", "application/zip")
+        at, count = opened()
+        check((at, count) == (1, 3), "an archive of three photographs opens with three pages", f"page {at} of {count}")
+        for n, stored in enumerate(("lying on its left side", "upside down", "lying on its right side"), 1):
+            if n > 1:
+                key("KEYCODE_PAGE_DOWN")
+                wait_for_page(n, 6)
+            # The page has to have come to rest, and the hand that turned it to have gone.
+            time.sleep(3)
+            upright, seen = stands()
+            at = page()
+            check(at == n and upright, f"a photograph that is stored {stored} stands upright on page {n}", f"page {at}; {seen}")
+            if n == 1:
+                snap("walk_11b_handed_photographs")
         to_the_shelf()
 
 
@@ -875,7 +943,7 @@ def files(w, h):
         return
     memory("at the shelf")
     handed_over(w, h)
-    memory("after four books were opened and closed")
+    memory("after five books were opened and closed")
     taken_down()
     refused()
 
