@@ -88,7 +88,7 @@ struct PageCurlView: UIViewRepresentable {
     func updateUIView(_ view: MTKView, context: Context) {
         context.coordinator.regularWidth = hSize == .regular
         context.coordinator.displayScale = displayScale
-        context.coordinator.pushEnvironment()
+        context.coordinator.pushEnvironmentSoon()
         if let v = view as? CurlMTKView {
             v.rightToLeft = controller.rightToLeft
             v.accessibilityValue = "\(controller.page + 1) / \(controller.pageCount)"
@@ -112,6 +112,13 @@ struct PageCurlView: UIViewRepresentable {
 
         init(controller: CurlController) {
             self.controller = controller
+        }
+
+        /// The same, once the views have been made. SwiftUI calls here while it is making them (and gives the view
+        /// its size in the same breath), and what the controller finds out it publishes: published in the middle of
+        /// that, a change is not allowed and may be lost. A page drawn before then asks for itself, in `draw(in:)`.
+        func pushEnvironmentSoon() {
+            DispatchQueue.main.async { [weak self] in self?.pushEnvironment() }
         }
 
         func pushEnvironment() {
@@ -138,7 +145,7 @@ struct PageCurlView: UIViewRepresentable {
         // MARK: MTKViewDelegate
 
         func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {
-            pushEnvironment()
+            pushEnvironmentSoon()
         }
 
         func draw(in view: MTKView) {
