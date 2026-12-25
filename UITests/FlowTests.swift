@@ -97,8 +97,21 @@ final class FlowTests: XCTestCase {
     /// only there is a tap on it a tap on it. A quick swipe throws a list as far as it will go, and a row that has
     /// run under the bar at the top still has a place, where a tap then meets whatever lies over it.
     private func bringIntoReach(_ element: XCUIElement, _ what: String) {
-        XCTAssertTrue(element.waitForExistence(timeout: 10), "no \(what)")
         let window = app.windows.firstMatch
+        // A list makes its rows as they come near; one far down is not there at all yet. Drawn up stretch by stretch
+        // it comes into being. (The first stretch may only raise a sheet that stood at half its height.)
+        var drawn = 0
+        while !element.waitForExistence(timeout: drawn == 0 ? 4 : 1.5), drawn < 12 {
+            let hold = window.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.82))
+            hold.press(forDuration: 0.08, thenDragTo: hold.withOffset(CGVector(dx: 0, dy: -window.frame.height * 0.3)), withVelocity: .slow,
+                       thenHoldForDuration: 0.4)
+            drawn += 1
+        }
+        if !element.exists {
+            pictured = true
+            snap("not_in_the_list")
+        }
+        XCTAssertTrue(element.exists, "no \(what), though the list was drawn up \(drawn) times")
         for _ in 0..<14 {
             guard element.exists else { break }
             let screen = window.frame, frame = element.frame
@@ -118,6 +131,39 @@ final class FlowTests: XCTestCase {
         pictured = true
         snap("out_of_reach")
         XCTFail("could not bring \(what) into reach: \(element.exists ? "\(element.frame)" : "it is gone")")
+    }
+
+    /// Types words into a field and looks whether they arrived. Keys struck while the keyboard is still on its way
+    /// are lost on a machine that cannot keep up, and all that is left of a word is its first letter.
+    private func type(_ words: String, into field: XCUIElement) {
+        for attempt in 0..<3 {
+            field.tap()
+            _ = app.keyboards.firstMatch.waitForExistence(timeout: 3)
+            RunLoop.current.run(until: Date().addingTimeInterval(0.6 + Double(attempt)))
+            field.typeText(words)
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+            let arrived = field.value as? String ?? ""
+            if arrived == words { return }
+            print("TYPED “\(words)”, arrived “\(arrived)”")
+            // What did arrive is taken out again, letter by letter. (An empty field gives the words it shows
+            // instead; taking those out takes out nothing.)
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: arrived.count))
+        }
+        XCTFail("the words “\(words)” did not arrive in the field")
+    }
+
+    /// Holds a book on the shelf until its menu is there. A machine that cannot keep up has taken a finger held
+    /// still for a tap, and the book opened: then it is closed again and held once more, for longer.
+    private func hold(_ title: String, for item: String) {
+        for attempt in 0..<3 {
+            XCTAssertTrue(book(title).waitForExistence(timeout: 8), "no book “\(title)” on the shelf")
+            let seconds = 1.1 + 0.5 * Double(attempt)
+            book(title).press(forDuration: seconds)
+            if button(item).waitForExistence(timeout: 5) { return }
+            print("NO MENU for \(title) after a press of \(seconds) s")
+            if paper.waitForExistence(timeout: 3) { close() }
+        }
+        XCTFail("held, “\(title)” did not show a menu with “\(item)”")
     }
 
     private func open(_ title: String) {
@@ -259,8 +305,7 @@ final class FlowTests: XCTestCase {
 
         let field = app.searchFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5), "no search field")
-        field.tap()
-        field.typeText("はしれめろす")
+        type("はしれめろす", into: field)
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "走れメロス", "太宰治")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 60), "走れメロス was not found by its reading")
         snap("found")
@@ -471,9 +516,11 @@ final class FlowTests: XCTestCase {
         tap("検索")
         let field = app.textFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 6), "no search field")
-        field.tap()
-        field.typeText("iPhone\n")
+        type("iPhone", into: field)
+        field.typeText("\n")
         let hit = app.cells.element(boundBy: 1)
+        // The keyboard still standing after the key to search: that key was lost too.
+        if !hit.waitForExistence(timeout: 8), app.keyboards.firstMatch.exists { field.typeText("\n") }
         XCTAssertTrue(hit.waitForExistence(timeout: 8), "nothing found")
         snap("results")
         hit.tap()
@@ -533,8 +580,7 @@ final class FlowTests: XCTestCase {
     // MARK: - Shelf
 
     func testShelf() {
-        XCTAssertTrue(book(story).waitForExistence(timeout: 8), "no sample book on the shelf")
-        book(story).press(forDuration: 1.1)
+        hold(story, for: "お気に入り")
         snap("menu")
         tap("お気に入り")
         let favorites = app.buttons.matching(NSPredicate(format: "label ENDSWITH %@", "お気に入り 1")).firstMatch
@@ -583,8 +629,7 @@ final class FlowTests: XCTestCase {
 
     /// Another binding from the menu of a book, and back again.
     func testCover() {
-        XCTAssertTrue(book(story).waitForExistence(timeout: 8), "no sample book on the shelf")
-        book(story).press(forDuration: 1.1)
+        hold(story, for: "表紙を替える")
         tap("表紙を替える")
         wait("the covers to choose from") { button("七宝").isHittable }
         tap("七宝")
@@ -595,7 +640,7 @@ final class FlowTests: XCTestCase {
         wait("the shelf") { button("本を追加").isHittable }
         RunLoop.current.run(until: Date().addingTimeInterval(1.5))
         snap("bound")
-        book(story).press(forDuration: 1.1)
+        hold(story, for: "表紙を替える")
         tap("表紙を替える")
         wait("the binding to be known") { button("七宝").isSelected && button("臙脂").isSelected }
         tap("おまかせ")
