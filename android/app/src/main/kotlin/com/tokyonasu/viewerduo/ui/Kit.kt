@@ -52,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -311,15 +312,19 @@ fun BoxScope.Sheet(
                     }
                 } else {
                     Column(sheet) {
-                        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                             Box(grip.align(Alignment.CenterHorizontally))
                             head()
                         }
-                        // As tall as what is in it, and no taller than the room the head leaves.
-                        Column(
-                            Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp), content = content,
-                        )
+                        // As tall as what is in it, and no taller than the room the head leaves. What is drawn up
+                        // goes out of sight below the head softly, not cut off along a ruler.
+                        Box(Modifier.weight(1f, fill = false)) {
+                            Column(
+                                Modifier.verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp), content = content,
+                            )
+                            Box(Modifier.fillMaxWidth().height(12.dp).background(Brush.verticalGradient(listOf(desk.sheet, desk.sheet.copy(alpha = 0f)))))
+                        }
                     }
                 }
             }

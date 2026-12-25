@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalDensity
@@ -215,6 +216,9 @@ fun SamplePage(desk: Desk, choices: Choices, height: Dp) {
         }
         // Dot for dot, from its head: a sheet printed for another size (the telephone was turned) is cut off at the edge.
         Box(Modifier.fillMaxSize().drawBehind { picture?.let { drawImage(it) } })
+        // The page goes on below: the line the sample ends in goes out of sight softly, not cut through.
+        val paper = look.paper.background.color()
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(26.dp).background(Brush.verticalGradient(listOf(paper.copy(alpha = 0f), paper))))
     }
 }
 
