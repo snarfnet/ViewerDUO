@@ -380,12 +380,21 @@ final class TextSource: PageSource {
         let fontKey = NSAttributedString.Key(kCTFontAttributeName as String)
         // Long titles are lettered a little smaller rather than broken with a character or two left over. They are
         // measured in the letters they will be set in: capitals are far wider than a guess by the count would have them.
-        var fits = size
+        var fits = size, inset: CGFloat = 0
         if role == .title {
             let words = (out.string as NSString).substring(with: range).trimmingCharacters(in: .whitespacesAndNewlines)
             let line = CTLineCreateWithAttributedString(NSAttributedString(string: words, attributes: [fontKey: style.font.uiFont(size: size, bold: true)]) as CFAttributedString)
             let wide = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
-            if wide > length * 0.96 { fits = max(style.fontSize * 1.25, size * length * 0.96 / wide) }
+            if wide > length * 0.96 {
+                fits = max(style.fontSize * 1.25, size * length * 0.96 / wide)
+                // Too long for one line even so, on a narrow page: then it stands on two or more of about the same
+                // length. Set to the full measure, it would fill one line and leave a single character for the next.
+                let still = wide * fits / size
+                if still > length * 0.96 {
+                    let lines = (still / (length * 0.96)).rounded(.up)
+                    inset = max(0, (length - (still / lines + fits * 1.6)) / 2)
+                }
+            }
         }
         let color = role == .title ? style.paper.heading : role == .name ? style.paper.text : style.paper.muted
         out.addAttribute(fontKey, value: style.font.uiFont(size: fits, bold: role == .title), range: range)
@@ -393,7 +402,8 @@ final class TextSource: PageSource {
         let down = style.vertical && role == .name
         out.addAttribute(NSAttributedString.Key(kCTParagraphStyleAttributeName as String),
                          value: paragraphStyle(alignment: down ? .right : .center, lineHeight: fits * 1.45, spacing: style.fontSize * (role == .title ? 1.1 : 0.5),
-                                               before: role == .name ? style.fontSize * 1.3 : 0, tailIndent: down ? -style.fontSize * 1.6 : 0), range: range)
+                                               before: role == .name ? style.fontSize * 1.3 : 0, headIndent: inset, firstIndent: inset,
+                                               tailIndent: down ? -style.fontSize * 1.6 : -inset), range: range)
     }
 
     /// Furigana, emphasis dots, upright numbers in vertical writing and the small print of a file's own notes.
