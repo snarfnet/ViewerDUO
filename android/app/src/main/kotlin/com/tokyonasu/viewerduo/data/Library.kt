@@ -103,10 +103,13 @@ class Library(private val context: Context) {
     fun open(book: Book): PageSource? = runCatching {
         when (book.bookKind) {
             BookKind.TEXT -> TextSource(book.title, PlainText.chapters(TextMarkup.decode(bytes(book)), book.title))
-            BookKind.PDF -> PdfSource(File(folder, book.file)).takeIf { it.pageCount > 0 }
-            BookKind.PICTURES -> PictureSource(File(folder, book.file)).takeIf { it.pageCount > 0 }
+            BookKind.PDF -> PdfSource(File(folder, book.file)).orNothing()
+            BookKind.PICTURES -> PictureSource(File(folder, book.file)).orNothing()
         }
     }.getOrNull()
+
+    /** A book without a page is no book; its file is not left open. */
+    private fun PageSource.orNothing(): PageSource? = if (pageCount > 0) this else null.also { close() }
 
     /**
      * Takes a file the reader chose into the folder of books. Not for the main thread; the book it returns is put on
