@@ -93,6 +93,13 @@ final class FlowTests: XCTestCase {
 
     private func at(_ x: Double, _ y: Double) -> XCUICoordinate { paper.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)) }
 
+    /// A finger drawn across the page at half its height, from one place to another (parts of its width), and lifted
+    /// at once. Said in places and not as "a swipe to the left": which page a finger turns has to do with where it is
+    /// set down and which way it goes, and both are to be known here.
+    private func draw(from a: Double, to b: Double) {
+        at(a, 0.5).press(forDuration: 0.05, thenDragTo: at(b, 0.5), withVelocity: .fast, thenHoldForDuration: 0)
+    }
+
     /// Draws a list up or down, slowly and by a measured stretch, until `element` stands well inside the screen:
     /// only there is a tap on it a tap on it. A quick swipe throws a list as far as it will go, and a row that has
     /// run under the bar at the top still has a place, where a tap then meets whatever lies over it.
@@ -355,10 +362,16 @@ final class FlowTests: XCTestCase {
         at(0.96, 0.5).tap()
         wait("two quick taps to turn two pages") { place().page == from + 3 }
         from = place().page
-        paper.swipeLeft()
+        draw(from: 0.78, to: 0.3)
         wait("a swipe to turn the page") { place().page == from + 1 }
-        paper.swipeRight()
+        draw(from: 0.22, to: 0.7)
         wait("a swipe back") { place().page == from }
+        // The finger turns the page the way it goes, on whichever half it was set down: the thumb of the hand that
+        // holds the telephone does not reach across.
+        draw(from: 0.42, to: 0.08)
+        wait("a swipe onward that begins on the left half") { place().page == from + 1 }
+        draw(from: 0.58, to: 0.92)
+        wait("a swipe back that begins on the right half") { place().page == from }
 
         // A corner lifted and put down again.
         // Slowly: at the speed called slow, a machine that does not keep time makes a flick of it now and then.
@@ -537,8 +550,17 @@ final class FlowTests: XCTestCase {
         let from = place().page
         at(0.04, 0.5).tap()
         wait("a tap on the left edge to go on") { place().page == from + 1 }
-        paper.swipeRight()
+        draw(from: 0.22, to: 0.7)
         wait("a swipe to the right to go on") { place().page == from + 2 }
+        // From the middle and from the right half as well: that is where the right thumb is.
+        draw(from: 0.5, to: 0.84)
+        wait("a swipe to the right from the middle to go on") { place().page == from + 3 }
+        draw(from: 0.6, to: 0.94)
+        wait("a swipe to the right from the right half to go on") { place().page == from + 4 }
+        draw(from: 0.4, to: 0.06)
+        wait("a swipe to the left from the left half to go back") { place().page == from + 3 }
+        draw(from: 0.5, to: 0.16)
+        wait("a swipe to the left from the middle to go back") { place().page == from + 2 }
         snap("vertical")
         at(0.5, 0.4).press(forDuration: 0.9)
         wait("the marker colours") { button("青のマーカー").isHittable }

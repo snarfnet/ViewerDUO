@@ -116,7 +116,7 @@ final class CurlController: ObservableObject {
     /// The turn being begun was asked for while the page before it was still going over.
     private var hasty = false
     /// Nor is a swipe that begins while the last page is still going over: it takes hold of its own page once that one lies flat.
-    private var waitingPan: (start: CGPoint, now: CGPoint, velocity: CGPoint?)?
+    private var waitingPan: (start: CGPoint, now: CGPoint, velocity: CGPoint?, moving: CGPoint)?
 
     /// Pages running on by themselves because the finger stayed down after turning one.
     private struct Riffle {
@@ -572,7 +572,9 @@ final class CurlController: ObservableObject {
         }
         guard let pan = waitingPan else { return false }
         waitingPan = nil
-        guard panBegan(at: pan.start) else { return false }
+        // The way the finger has gone since it was set down, the stretch before the drag was noticed included.
+        let gone = CGPoint(x: pan.moving.x + pan.now.x - pan.start.x, y: pan.moving.y + pan.now.y - pan.start.y)
+        guard panBegan(at: pan.start, moving: gone) else { return false }
         panMoved(to: pan.now)
         guard let velocity = pan.velocity else { return false }
         panEnded(velocity: velocity)
@@ -696,7 +698,8 @@ final class CurlController: ObservableObject {
 
     // MARK: - Gestures (called by the view coordinator)
 
-    func panBegan(at screen: CGPoint) -> Bool {
+    /// `moving`: the way the finger has gone so far. A finger that goes sideways turns the page the way it goes.
+    func panBegan(at screen: CGPoint, moving: CGPoint = .zero) -> Bool {
         if ink.selection != nil {
             // The first touch outside a selection only lets go of it.
             ink.clear()
@@ -723,11 +726,11 @@ final class CurlController: ObservableObject {
             return true
         }
         if !isLoading, engine.isAnimating {
-            waitingPan = (screen, screen, nil)
+            waitingPan = (screen, screen, nil, moving)
             hurry()
             return true
         }
-        guard !isLoading, !engine.isTurning, let dir = engine.directionForTouch(at: screen) else {
+        guard !isLoading, !engine.isTurning, let dir = engine.directionForDrag(at: screen, moving: moving) else {
             // Whichever way is still open was not the one asked for.
             if !isLoading && !engine.isTurning { blocked(engine.canGoForward ? -1 : 1) }
             return false

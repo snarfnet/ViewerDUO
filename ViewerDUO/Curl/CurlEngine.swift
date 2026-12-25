@@ -71,6 +71,10 @@ final class CurlEngine {
         var target: CGPoint             // rest position that completes the turn
         var anim: Animation?
         var isAuto: Bool
+        /// For a page that was called from the other half of the screen (`directionForDrag`): where the finger was,
+        /// in the page's own measure, when it called. Such a page does not lie under the finger; it comes over as
+        /// far as the finger has gone on (`called`). nil for a page taken on its own side.
+        var came: CGPoint? = nil
     }
 
     struct Animation {
@@ -153,6 +157,25 @@ final class CurlEngine {
         return canGoBackward ? -1 : nil
     }
 
+    /// The way a finger that has begun to move turns the page. One that clearly goes sideways turns the way it goes,
+    /// wherever on the page it was set down: towards the spine is forward, away from it is back. (By the side it was
+    /// set down on alone, a flick in the reading direction that began on the other half of the page turned nothing:
+    /// the thumb of the hand that holds the telephone often begins there.) One that goes up or down has taken a page
+    /// by its edge, and then the side tells.
+    func directionForDrag(at screen: CGPoint, moving: CGPoint) -> Int? {
+        let along = moving.x * layout.baseFlip
+        guard abs(along) >= 4, abs(along) > abs(moving.y) * 0.6 else { return directionForTouch(at: screen) }
+        if along < 0 { return canGoForward ? 1 : nil }
+        return canGoBackward ? -1 : nil
+    }
+
+    /// The side of the book a point is on: the pages there turn forward (+1) or back (-1) when taken by the finger.
+    private func side(at screen: CGPoint) -> Int {
+        let p = layout.local(from: screen, flip: layout.baseFlip)
+        if layout.spread { return p.x >= 0 ? 1 : -1 }
+        return p.x > layout.pageSize.width * 0.5 ? 1 : -1
+    }
+
     /// Begins a turn following the finger. Returns false if nothing can turn that way.
     @discardableResult
     func beginTurn(direction: Int, at screen: CGPoint, auto: Bool = false) -> Bool {
@@ -198,13 +221,26 @@ final class CurlEngine {
         t.target = singleBackward ? t.grab : turned
         t.finger = t.start
         turn = t
-        if !auto { update(finger: screen) }
+        if !auto {
+            // A page taken on its own side lies under the finger from now on. One called from the other half lies flat
+            // still and comes as the finger goes on: under the finger it would have to be half turned at once.
+            if side(at: screen) != direction { turn?.came = reach(screen, t) }
+            update(finger: screen)
+        }
         return true
     }
 
     /// Moves the grabbed corner to follow the finger.
     func update(finger screen: CGPoint) {
         guard var t = turn, t.anim == nil else { return }
+        var f = reach(screen, t)
+        if let came = t.came { f = called(f, from: came, t) }
+        t.finger = tether(f, gy: t.grab.y)
+        turn = t
+    }
+
+    /// Where a finger on the screen holds the corner of the turning page, in the page's own measure.
+    private func reach(_ screen: CGPoint, _ t: Turn) -> CGPoint {
         let flip = layout.baseFlip * (t.mirrored ? -1 : 1)
         let local = layout.local(from: screen, flip: flip)
         let pw = layout.pageSize.width, ph = layout.pageSize.height
@@ -215,8 +251,20 @@ final class CurlEngine {
         }
         f.x = min(f.x, pw)
         f.y = min(max(f.y, -ph * 0.6), ph * 1.6)
-        t.finger = tether(f, gy: t.grab.y)
-        turn = t
+        return f
+    }
+
+    /// The corner of a page called from the other half of the screen. It starts where it lay and has gone all the way
+    /// over when the finger has reached the edge of the page it was set down on: half of that way and the page is
+    /// half over. A corner of the page rises in an arc as it does when the page turns by itself.
+    private func called(_ f: CGPoint, from came: CGPoint, _ t: Turn) -> CGPoint {
+        let pw = layout.pageSize.width, ph = layout.pageSize.height
+        let room = max(abs(t.target.x - came.x), pw * 0.16)
+        let x = min(max(t.start.x + (f.x - came.x) * (2 * pw / room), -pw), pw)
+        let over = abs(x - t.start.x) / (2 * pw)
+        var y = t.grab.y + (f.y - came.y)
+        if t.grab.y <= 0 { y += ph * 0.22 * sin(.pi * over) } else if t.grab.y >= ph { y -= ph * 0.22 * sin(.pi * over) }
+        return CGPoint(x: x, y: min(max(y, -ph * 0.6), ph * 1.6))
     }
 
     /// Paper cannot stretch: keep the free corner within reach of its hinge point on the spine.

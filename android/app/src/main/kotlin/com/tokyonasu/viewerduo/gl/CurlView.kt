@@ -24,6 +24,7 @@ import com.tokyonasu.viewerduo.core.Size
 import com.tokyonasu.viewerduo.core.TurningHand
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -69,6 +70,9 @@ class CurlView(context: Context) : GLSurfaceView(context), Choreographer.FrameCa
     private var handPose: HandPose? = null
     private var handSent = false
     private var queued = 0
+
+    /** The turn that begins now was asked for while another page was still turning: no time for a hand. */
+    private var hasty = false
     private var frameAsked = false
 
     private var downAt = Point.Zero
@@ -339,7 +343,7 @@ class CurlView(context: Context) : GLSurfaceView(context), Choreographer.FrameCa
             return false
         }
         // A hand for this turn, unless it would have to hurry or movement is unwelcome on this device.
-        if (look.showHand && (pace ?: 1.0) >= 0.4 && hand == null && ValueAnimator.areAnimatorsEnabled()) {
+        if (look.showHand && !hasty && (pace ?: 1.0) >= 0.4 && hand == null && ValueAnimator.areAnimatorsEnabled()) {
             engine.turn?.let { hand = TurningHand(it, engine.layout, now) }
             ensureHand()
         }
@@ -415,7 +419,9 @@ class CurlView(context: Context) : GLSurfaceView(context), Choreographer.FrameCa
         if (!engine.isTurning && queued != 0) {
             val direction = queued
             queued = 0
+            hasty = true
             turn(direction)
+            hasty = false
         }
         refresh()
         if (moving || hand != null || engine.isAnimating) keepMoving()
@@ -439,12 +445,12 @@ class CurlView(context: Context) : GLSurfaceView(context), Choreographer.FrameCa
                 tracker?.addMovement(e)
                 if (!dragging && !waiting && !wandered && (p - downAt).length > slop) {
                     wandered = true
-                    begin(downAt)
+                    begin(downAt, p - downAt)
                 }
                 // The page before has come to rest: now this one can be taken.
                 if (waiting && !engine.isTurning) {
                     waiting = false
-                    begin(p)
+                    begin(p, p - downAt)
                 }
                 if (dragging) {
                     engine.update(p)
@@ -459,6 +465,15 @@ class CurlView(context: Context) : GLSurfaceView(context), Choreographer.FrameCa
                     dragging = false
                     engine.endTurn(v, now())
                     keepMoving()
+                } else if (waiting) {
+                    // The finger was gone again before the page before had come to rest. A flick is not lost for
+                    // that: the page it asked for follows.
+                    val gone = p - downAt
+                    val along = gone.x * engine.layout.baseFlip
+                    if (abs(along) > slop && abs(along) > abs(gone.y) * 0.6) {
+                        queued = if (along < 0) 1 else -1
+                        keepMoving()
+                    }
                 } else if (!wandered) {
                     tap(p)
                 }
@@ -481,7 +496,8 @@ class CurlView(context: Context) : GLSurfaceView(context), Choreographer.FrameCa
         return true
     }
 
-    private fun begin(at: Point) {
+    /** The finger has begun to move: [gone] is the way it went since it was set down. */
+    private fun begin(at: Point, gone: Point) {
         if (isLoading || source == null) return
         if (engine.isAnimating) {
             val now = now()
@@ -492,7 +508,7 @@ class CurlView(context: Context) : GLSurfaceView(context), Choreographer.FrameCa
             return
         }
         if (engine.isTurning) return
-        val direction = engine.directionForTouch(at)
+        val direction = engine.directionForDrag(at, gone)
         if (direction == null) {
             // Whichever way is still open was not the one asked for.
             onBlocked?.invoke(if (engine.canGoForward) -1 else 1)

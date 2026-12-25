@@ -163,7 +163,7 @@ struct PageCurlView: UIViewRepresentable {
             let p = g.location(in: view)
             switch g.state {
             case .began:
-                panActive = controller.panBegan(at: p)
+                panActive = controller.panBegan(at: p, moving: g.translation(in: view))
             case .changed:
                 if panActive { controller.panMoved(to: p) }
             case .ended, .cancelled, .failed:

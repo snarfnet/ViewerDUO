@@ -57,6 +57,7 @@ final class Play {
     }
 
     func touch(_ p: CGPoint) { line("D \(f(p.x)) \(f(p.y))", ["\(e.directionForTouch(at: p) ?? 0)"]) }
+    func way(_ p: CGPoint, _ m: CGPoint) { line("W \(f(p.x)) \(f(p.y)) \(f(m.x)) \(f(m.y))", ["\(e.directionForDrag(at: p, moving: m) ?? 0)"]) }
 
     func begin(_ direction: Int, at p: CGPoint) -> Bool {
         let ok = e.beginTurn(direction: direction, at: p)
@@ -147,6 +148,43 @@ func goldenCurl() -> String {
             now += 1.0 / 60
             steps += 1
             moving = p.tick(now)
+            p.state()
+        }
+        p.ask()
+    }
+
+    // Pages turned the way the finger goes, wherever it was set down: flicks, slow drags that are let go, fingers that
+    // go up or down, first and last pages.
+    for round in 0..<64 {
+        let (view, spread) = views[round % views.count]
+        let rtl = round % 3 == 1
+        let count = 12
+        let page = round % 9 == 0 ? 0 : (round % 9 == 4 ? count - 1 : Int(dice.between(1, 10)))
+        let p = Play(view: view, spread: spread, rtl: rtl, aspect: CGFloat(dice.between(0.7, 2.0)), hinge: nil, gap: 0, count: count, page: page,
+                     cover: round % 4 < 2, soft: CGFloat(dice.between(0, 1)))
+        let start = CGPoint(x: dice.between(0, Double(view.width)), y: dice.between(0, Double(view.height)))
+        let steep = round % 5 == 3
+        let moving = CGPoint(x: dice.between(-1, 1) * (steep ? 6 : 30), y: dice.between(-1, 1) * (steep ? 30 : 8))
+        p.way(start, moving)
+        guard let direction = p.e.directionForDrag(at: start, moving: moving), p.begin(direction, at: start) else { continue }
+        p.state()
+        // The finger goes on the way it began, a little or a lot.
+        let far = dice.between(0, 1) < 0.5 ? dice.between(0, 3) : dice.between(3, 14)
+        var at = start
+        for _ in 0..<Int(dice.between(1, 8)) {
+            at = CGPoint(x: at.x + moving.x * CGFloat(far) / 4, y: at.y + moving.y * CGFloat(far) / 4 + CGFloat(dice.between(-6, 6)))
+            p.update(at)
+            p.state()
+        }
+        var now = dice.between(0, 50)
+        // Let go at rest, or with the speed of a flick the way it went (now and then the other way).
+        let speed = round % 3 == 0 ? 0.0 : dice.between(200, 1400) * (moving.x < 0 ? -1 : 1) * (round % 7 == 5 ? -1 : 1)
+        p.end(CGPoint(x: speed, y: dice.between(-200, 200)), now: now)
+        var going = true, steps = 0
+        while going && steps < 200 {
+            now += 1.0 / 60
+            steps += 1
+            going = p.tick(now)
             p.state()
         }
         p.ask()

@@ -39,6 +39,12 @@ class CurlEngine {
         val target: Point,
         val anim: Animation?,
         val isAuto: Boolean,
+        /**
+         * For a page that was called from the other half of the screen ([directionForDrag]): where the finger was, in
+         * the page's own measure, when it called. Such a page does not lie under the finger; it comes over as far as
+         * the finger has gone on ([called]). null for a page taken on its own side.
+         */
+        val came: Point? = null,
     )
 
     data class Animation(val from: Point, val to: Point, val startTime: Double, val duration: Double, val arc: Double, val completes: Boolean)
@@ -106,6 +112,27 @@ class CurlEngine {
         return if (canGoBackward) -1 else null
     }
 
+    /**
+     * The way a finger that has begun to move turns the page. One that clearly goes sideways turns the way it goes,
+     * wherever on the page it was set down: towards the spine is forward, away from it is back. (By the side it was set
+     * down on alone, a flick in the reading direction that began on the other half of the page turned nothing: the
+     * thumb of the hand that holds the telephone often begins there.) One that goes up or down has taken a page by its
+     * edge, and then the side tells.
+     */
+    fun directionForDrag(screen: Point, moving: Point): Int? {
+        val along = moving.x * layout.baseFlip
+        if (abs(along) < 4 || abs(along) <= abs(moving.y) * 0.6) return directionForTouch(screen)
+        if (along < 0) return if (canGoForward) 1 else null
+        return if (canGoBackward) -1 else null
+    }
+
+    /** The side of the book a point is on: the pages there turn forward (+1) or back (-1) when taken by the finger. */
+    private fun side(screen: Point): Int {
+        val p = layout.local(screen, layout.baseFlip)
+        if (layout.spread) return if (p.x >= 0) 1 else -1
+        return if (p.x > layout.pageSize.width * 0.5) 1 else -1
+    }
+
     /** Begins a turn following the finger. False if nothing can turn that way. */
     fun beginTurn(direction: Int, screen: Point, auto: Boolean = false): Boolean {
         if (turn != null) return false
@@ -146,7 +173,12 @@ class CurlEngine {
         val start = if (singleBackward) turned else grab
         t = t.copy(grab = grab, start = start, target = if (singleBackward) grab else turned, finger = start)
         turn = t
-        if (!auto) update(screen)
+        if (!auto) {
+            // A page taken on its own side lies under the finger from now on. One called from the other half lies flat
+            // still and comes as the finger goes on: under the finger it would have to be half turned at once.
+            if (side(screen) != direction) turn = t.copy(came = reach(screen, t))
+            update(screen)
+        }
         return true
     }
 
@@ -154,6 +186,13 @@ class CurlEngine {
     fun update(screen: Point) {
         val t = turn ?: return
         if (t.anim != null) return
+        var f = reach(screen, t)
+        if (t.came != null) f = called(f, t.came, t)
+        turn = t.copy(finger = tether(f, t.grab.y))
+    }
+
+    /** Where a finger on the screen holds the corner of the turning page, in the page's own measure. */
+    private fun reach(screen: Point, t: Turn): Point {
         val flip = layout.baseFlip * (if (t.mirrored) -1 else 1)
         val local = layout.local(screen, flip)
         val pw = layout.pageSize.width
@@ -163,7 +202,23 @@ class CurlEngine {
         if (!layout.spread) fx = 2 * local.x - pw
         fx = min(fx, pw)
         val fy = min(max(local.y, -ph * 0.6), ph * 1.6)
-        turn = t.copy(finger = tether(Point(fx, fy), t.grab.y))
+        return Point(fx, fy)
+    }
+
+    /**
+     * The corner of a page called from the other half of the screen. It starts where it lay and has gone all the way
+     * over when the finger has reached the edge of the page it was set down on: half of that way and the page is half
+     * over. A corner of the page rises in an arc as it does when the page turns by itself.
+     */
+    private fun called(f: Point, came: Point, t: Turn): Point {
+        val pw = layout.pageSize.width
+        val ph = layout.pageSize.height
+        val room = max(abs(t.target.x - came.x), pw * 0.16)
+        val x = min(max(t.start.x + (f.x - came.x) * (2 * pw / room), -pw), pw)
+        val over = abs(x - t.start.x) / (2 * pw)
+        var y = t.grab.y + (f.y - came.y)
+        if (t.grab.y <= 0) y += ph * 0.22 * sin(PI * over) else if (t.grab.y >= ph) y -= ph * 0.22 * sin(PI * over)
+        return Point(x, min(max(y, -ph * 0.6), ph * 1.6))
     }
 
     /** Paper cannot stretch: the free corner stays within reach of its hinge point on the spine. */

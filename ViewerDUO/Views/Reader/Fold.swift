@@ -166,7 +166,10 @@ struct DeskControls: View {
             .gesture(
                 DragGesture(minimumDistance: 8)
                     .onChanged { v in
-                        if !turning { turning = controller.panBegan(at: CGPoint(x: v.startLocation.x * sx, y: v.startLocation.y * sy)) }
+                        if !turning {
+                            turning = controller.panBegan(at: CGPoint(x: v.startLocation.x * sx, y: v.startLocation.y * sy),
+                                                          moving: CGPoint(x: v.translation.width * sx, y: v.translation.height * sy))
+                        }
                         if turning { controller.panMoved(to: CGPoint(x: v.location.x * sx, y: v.location.y * sy)) }
                     }
                     .onEnded { v in

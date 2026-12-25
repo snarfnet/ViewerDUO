@@ -74,6 +74,7 @@ class GoldenTest {
                 }
                 "A" -> same(if (e.autoTurn(a[1].toInt(), d(2), d(3))) 1 else 0, 0)
                 "D" -> same(e.directionForTouch(Point(d(1), d(2))) ?: 0, 0)
+                "W" -> same(e.directionForDrag(Point(d(1), d(2)), Point(d(3), d(4))) ?: 0, 0)
                 "B" -> same(if (e.beginTurn(a[1].toInt(), Point(d(2), d(3)))) 1 else 0, 0)
                 "U" -> e.update(Point(d(1), d(2)))
                 "E" -> e.endTurn(Point(d(1), d(2)), d(3))
