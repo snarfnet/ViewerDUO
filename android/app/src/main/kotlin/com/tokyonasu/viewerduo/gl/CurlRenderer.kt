@@ -175,9 +175,8 @@ class CurlRenderer(private val onContext: () -> Unit) : GLSurfaceView.Renderer {
         val ids = IntArray(1)
         GLES30.glGenBuffers(1, ids, 0)
         spriteBuffer = ids[0]
+        // Both sides of a sheet are drawn; which one is seen, the shader finds out for itself.
         GLES30.glDisable(GLES30.GL_CULL_FACE)
-        // A sheet seen from its printed side has its corners running clockwise, as on the iPhone.
-        GLES30.glFrontFace(GLES30.GL_CW)
         GLES30.glDepthFunc(GLES30.GL_LESS)
         GLES30.glClearDepthf(1f)
         onContext()

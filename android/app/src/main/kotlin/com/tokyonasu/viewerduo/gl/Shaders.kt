@@ -2,7 +2,8 @@ package com.tokyonasu.viewerduo.gl
 
 /**
  * The paper, as the graphics chip is told to draw it. These are the iPhone app's Shaders.metal in another language,
- * statement for statement: the curl, the light on it and its shadow must look the same on both.
+ * statement for statement: the curl, the light on it and its shadow must look the same on both. One thing is found
+ * out differently: which side of a sheet is seen (see the page's fragment shader).
  */
 object Shaders {
     const val PAGE_VERTEX = """#version 300 es
@@ -77,7 +78,10 @@ in vec2 vLocal;
 in float vAngle;
 out vec4 fragColor;
 void main() {
-    bool isFront = (gl_FrontFacing == (uFlipX > 0.0));
+    // Which side of the paper is seen: told from the way the sheet itself leans, not asked of the chip. Looked at
+    // straight from above, the printed side shows exactly where it leans towards the reader. (The iPhone asks its
+    // chip; chips of Android answer that question differently from one another.)
+    bool isFront = vNormal.z > 0.0;
     float uF = (uFlipX < 0.0) ? (1.0 - vUV.x) : vUV.x;
     vec2 tf = vec2(uF, vUV.y);
     vec3 n = normalize(vNormal);
