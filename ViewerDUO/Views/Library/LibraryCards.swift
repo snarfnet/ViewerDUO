@@ -75,12 +75,17 @@ struct ContinueCard: View {
 struct CoverGlow: View {
     let book: Book
     let image: UIImage?
-    @State private var glow: UIImage?
+    /// The colours, and the book whose cover they were taken from.
+    @State private var glow: (of: UUID, colours: UIImage)?
 
     var body: some View {
         Color(CoverArt(book).dye.deep)
             .overlay {
-                if let glow { Image(uiImage: glow).resizable().interpolation(.high).scaledToFill().transition(.opacity) }
+                // Never those of another book: when the card turns to the book just closed its own are not made yet, and
+                // until they are it would lie in the colours of the book before.
+                if let glow, glow.of == book.id {
+                    Image(uiImage: glow.colours).resizable().interpolation(.high).scaledToFill().transition(.opacity)
+                }
             }
             .overlay(Color.black.opacity(0.40))
             .overlay(LinearGradient(colors: [.white.opacity(0.10), .clear, .black.opacity(0.18)], startPoint: .topLeading, endPoint: .bottomTrailing))
@@ -89,8 +94,9 @@ struct CoverGlow: View {
             .contentShape(Rectangle())
             .task(id: image.map(ObjectIdentifier.init)) {
                 guard let image else { return }
+                let of = book.id
                 let made = await Task.detached(priority: .utility) { CoverStore.dissolve(image) }.value
-                glow = made
+                glow = made.map { (of: of, colours: $0) }
             }
     }
 }
